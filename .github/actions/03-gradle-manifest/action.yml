@@ -215,10 +215,10 @@ runs:
         </manifest>
         EOF
 
-    - name: Write FileProvider XML Paths (sketchpy_file_paths.xml)
+    - name: Write FileProvider XML Paths (provider_paths.xml)
       shell: bash
       run: |
-        cat << 'EOF' > flet_apk_compiler/flutter/flet_apk_compiler/android/src/main/res/xml/sketchpy_file_paths.xml
+        cat << 'EOF' > flet_apk_compiler/flutter/flet_apk_compiler/android/src/main/res/xml/provider_paths.xml
         <?xml version="1.0" encoding="utf-8"?>
         <paths>
             <files-path name="internal_files" path="." />
