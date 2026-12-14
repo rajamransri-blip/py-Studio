@@ -681,7 +681,7 @@ runs:
                             val apkFile = File(apkPath)
                             val uri = FileProvider.getUriForFile(
                                 context,
-                                "${context.packageName}.sketchpy.fileprovider",
+                                "${context.packageName}.provider",
                                 apkFile
                             )
                             val intent = Intent(Intent.ACTION_VIEW).apply {
