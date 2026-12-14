@@ -5,14 +5,22 @@ from state import COMPONENT_CATALOG
 WIDGET_PALETTE = [
     ("LAYOUTS", None, None),
     ("LinearH", "H", "#1D4ED8"),
+    ("LinearV", "V", "#1D4ED8"),
     ("CardView", "C", "#0284C7"),
     ("WIDGETS", None, None),
     ("TextView", "T", "#7C3AED"),
     ("Button", "B", "#2563EB"),
     ("EditText", "E", "#059669"),
-    ("ImageView", "I", "#D97706"),
+    ("CheckBox", "✓", "#D97706"),
+    ("RadioButton", "R", "#D97706"),
     ("Switch", "S", "#0891B2"),
+    ("SeekBar", "↔", "#DB2777"),
+    ("RatingBar", "★", "#D97706"),
+    ("Spinner", "▾", "#0284C7"),
     ("ProgressBar", "P", "#DB2777"),
+    ("MEDIA", None, None),
+    ("ImageView", "I", "#D97706"),
+    ("VideoView", "▶", "#DC2626"),
     ("WebView", "W", "#4F46E5"),
 ]
 
@@ -21,6 +29,8 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
     p = store.project
     body_host = ft.Container(expand=True)
     tab_buttons = {}
+    active_screen_label = ft.Text(store.active_activity_name, size=10, color="#06B6D4", font_family="monospace")
+    active_layout_label = ft.Text(f"{store.active_activity_name}.xml ▾", size=11, weight=ft.FontWeight.W_700, color="#CBD5E1", font_family="monospace")
 
     # ---------- LIVE SOURCE CODE MODAL ----------
     def open_code_modal(initial_tab: str = "xml"):
@@ -47,7 +57,7 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
                     content=ft.Text(lbl, size=11, weight=ft.FontWeight.W_700, color="#FFFFFF" if t == tab else "#94A3B8"),
                     on_click=lambda e, x=t: render_src(x),
                 )
-                for t, lbl in [("xml", "main.xml"), ("java", "MainActivity.java"), ("manifest", "Manifest")]
+                for t, lbl in [("xml", f"{store.active_activity_name}.xml"), ("java", f"{store.active_activity_name}.java"), ("manifest", "Manifest")]
             ]
             page.update()
 
@@ -79,16 +89,41 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
 
     # ---------- TAB 1: VIEW (Left Drawer + Center Canvas + Bottom Property Dock) ----------
     def build_view_tab():
-        canvas_col = ft.Column(spacing=8, scroll=ft.ScrollMode.AUTO, expand=True)
+        canvas_col = ft.ReorderableListView(
+            controls=[],
+            spacing=8,
+            expand=True,
+            show_default_drag_handles=True,
+            on_reorder=lambda e: reorder_widgets(e),
+        )
         prop_head = ft.Text("", size=11, weight=ft.FontWeight.W_800, color="#06B6D4")
         prop_strip = ft.Row(spacing=6, scroll=ft.ScrollMode.AUTO)
 
+        def ensure_video_logic(widget_id: str):
+            blocks = store.active_events.setdefault("onCreate", [])
+            code = f"if ({widget_id} != null) {widget_id}.start();"
+            if not any(block.get("code") == code for block in blocks):
+                blocks.append({"cat": "Component", "color": "#DC2626", "label": f"{widget_id} auto play", "arg": widget_id, "code": code})
+
+        def reorder_widgets(e):
+            old, new = e.old_index, e.new_index
+            ws = store.active_widgets
+            if old is None or new is None or old < 0 or old >= len(ws):
+                return
+            if old < new:
+                new -= 1
+            if new < 0 or new >= len(ws):
+                return
+            ws.insert(new, ws.pop(old))
+            store.selected_widget_idx = new
+            store.save()
+            refresh_canvas()
+
         def add_widget(w_type: str):
-            ws = store.project["widgets"]
+            ws = store.active_widgets
             cnt = sum(1 for x in ws if x["type"] == w_type) + 1
             wid = f"{w_type.lower()}{cnt}"
-            ws.append(
-                {
+            widget = {
                     "id": wid,
                     "type": w_type,
                     "text": "https://google.com" if w_type == "WebView" else "Dark Mode" if w_type == "Switch" else f"New {w_type}",
@@ -96,13 +131,90 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
                     "bg": store.project.get("theme", "#2563EB") if w_type == "Button" else "#1E293B" if w_type == "EditText" else "#06B6D4",
                     "size": "14sp",
                 }
-            )
+            asset_types = {"VideoView": (".mp4", ".m4v", ".3gp", ".webm", ".mkv"), "ImageView": (".png", ".jpg", ".jpeg", ".webp", ".gif")}
+            if w_type in asset_types:
+                candidate = next((f for f in store.project_assets() if f.lower().endswith(asset_types[w_type])), None)
+                if candidate:
+                    widget["asset"] = candidate
+            ws.append(widget)
             store.selected_widget_idx = len(ws) - 1
+            if w_type == "VideoView" and widget.get("asset"):
+                ensure_video_logic(wid)
             store.save()
             refresh_canvas()
 
+        def handle_palette_drop(e):
+            source = getattr(e, "src", None)
+            widget_type = getattr(source, "data", None)
+            if widget_type in {name for name, letter, _ in WIDGET_PALETTE if letter is not None}:
+                add_widget(widget_type)
+
+        def select_activity(name: str):
+            store.set_active_activity(name)
+            active_screen_label.value = name
+            active_layout_label.value = f"{name}.xml ▾"
+            switch_tab("view")
+
+        def open_add_activity(e):
+            name_tf = ft.TextField(label="New screen / Activity", hint_text="Login or LoginActivity", dense=True)
+            message = ft.Text("Creates a separate Android Activity, layout and event workspace.", size=10, color="#94A3B8")
+
+            def create_activity(ev):
+                try:
+                    name = store.add_activity(name_tf.value or "")
+                    page.pop_dialog()
+                    select_activity(name)
+                except Exception as ex:
+                    message.value = str(ex)
+                    message.color = "#F87171"
+                    page.update()
+
+            page.show_dialog(ft.AlertDialog(
+                modal=True,
+                bgcolor="#101727",
+                title=ft.Text("Add Android screen", size=15, weight=ft.FontWeight.W_800),
+                content=ft.Column(tight=True, spacing=8, controls=[name_tf, message]),
+                actions=[ft.TextButton("Cancel", on_click=lambda ev: page.pop_dialog()), ft.Button("Create Activity", on_click=create_activity)],
+            ))
+
+        def choose_widget_asset(widget_idx: int, media_type: str):
+            ws = store.active_widgets
+            if not 0 <= widget_idx < len(ws):
+                return
+            extensions = (".mp4", ".m4v", ".3gp", ".webm", ".mkv") if media_type == "video" else (".png", ".jpg", ".jpeg", ".webp", ".gif")
+            assets = [name for name in store.project_assets() if name.lower().endswith(extensions)]
+            choices = [
+                ft.Container(
+                    padding=10,
+                    bgcolor="#162036",
+                    border_radius=8,
+                    content=ft.Text(name, size=12, color="#E2E8F0"),
+                    on_click=lambda e, asset=name: apply_widget_asset(widget_idx, asset),
+                )
+                for name in assets
+            ]
+            if not choices:
+                choices = [ft.Text(f"No {media_type} assets found. Open ⋮ → Configuration → Assets and import one from your phone.", size=11, color="#94A3B8")]
+            page.show_dialog(ft.AlertDialog(
+                bgcolor="#101727",
+                title=ft.Text(f"Choose {media_type} asset", size=15, weight=ft.FontWeight.W_800),
+                content=ft.Container(width=330, height=300, content=ft.Column(scroll=ft.ScrollMode.AUTO, controls=choices)),
+                actions=[ft.TextButton("Close", on_click=lambda e: page.pop_dialog())],
+            ))
+
+        def apply_widget_asset(widget_idx: int, asset: str):
+            ws = store.active_widgets
+            if not 0 <= widget_idx < len(ws):
+                return
+            ws[widget_idx]["asset"] = asset
+            if ws[widget_idx].get("type") == "VideoView":
+                ensure_video_logic(ws[widget_idx]["id"])
+            store.save()
+            page.pop_dialog()
+            refresh_canvas()
+
         def move_selected(delta: int):
-            ws = store.project["widgets"]
+            ws = store.active_widgets
             i = store.selected_widget_idx
             j = i + delta
             if 0 <= j < len(ws):
@@ -112,7 +224,7 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
                 refresh_canvas()
 
         def delete_selected():
-            ws = store.project["widgets"]
+            ws = store.active_widgets
             if not ws:
                 return
             ws.pop(store.selected_widget_idx)
@@ -121,7 +233,7 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
             refresh_canvas()
 
         def open_prop_dialog(prop_key: str, label: str, is_color: bool = False):
-            ws = store.project["widgets"]
+            ws = store.active_widgets
             if not ws:
                 return
             w = ws[store.selected_widget_idx]
@@ -182,7 +294,7 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
             )
 
         def refresh_canvas():
-            ws = store.project["widgets"]
+            ws = store.active_widgets
             if store.selected_widget_idx >= len(ws):
                 store.selected_widget_idx = max(0, len(ws) - 1)
             canvas_col.controls.clear()
@@ -224,6 +336,14 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
                         alignment=ft.Alignment(0, 0),
                         content=ft.Text("[ LinearLayout Horizontal ]", color="#60A5FA", size=10),
                     )
+                elif wt == "LinearV":
+                    inner = ft.Container(
+                        border=ft.Border.all(1, "#3B82F6"),
+                        border_radius=8,
+                        padding=10,
+                        alignment=ft.Alignment(0, 0),
+                        content=ft.Text("[ LinearLayout Vertical ]", color="#60A5FA", size=10),
+                    )
                 elif wt == "ImageView":
                     inner = ft.Container(
                         height=60,
@@ -245,6 +365,23 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
                             ),
                         ],
                     )
+                elif wt in ("CheckBox", "RadioButton", "SeekBar", "RatingBar", "Spinner"):
+                    inner = ft.Container(
+                        bgcolor="#101727",
+                        border=ft.Border.all(1, "#334155"),
+                        border_radius=8,
+                        padding=9,
+                        content=ft.Text(f"{wt}: {w['text']}", size=11, color="#CBD5E1"),
+                    )
+                elif wt == "VideoView":
+                    inner = ft.Container(
+                        height=78,
+                        bgcolor="#111827",
+                        border=ft.Border.all(1, "#7F1D1D"),
+                        border_radius=8,
+                        alignment=ft.Alignment(0, 0),
+                        content=ft.Text(f"▶ VideoView • {w.get('asset', 'choose an asset')}", size=10, color="#FCA5A5"),
+                    )
                 elif wt == "ProgressBar":
                     inner = ft.ProgressBar(value=0.65, color="#06B6D4", bgcolor="#1E293B")
                 else:
@@ -258,6 +395,7 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
                     )
 
                 node = ft.Container(
+                    key=ft.ValueKey(w["id"]),
                     padding=6,
                     border_radius=9,
                     bgcolor="#0A2233" if sel else None,
@@ -293,7 +431,7 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
             else:
                 w = ws[store.selected_widget_idx]
                 prop_head.value = f"{w['id']} ({w['type']})"
-                prop_strip.controls = [
+                chips = [
                     prop_chip("id", w["id"], lambda e: open_prop_dialog("id", "Widget ID")),
                     prop_chip("text", w["text"][:16], lambda e: open_prop_dialog("text", "Text / Hint")),
                     prop_chip("bgColor", w["bg"], lambda e: open_prop_dialog("bg", "Background Color", True)),
@@ -302,9 +440,34 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
                     prop_chip("event", "onClick →", lambda e, wid=w["id"]: open_logic(f"{wid}:onClick", f"{wid} : onClick")),
                     prop_chip("action", "Delete", lambda e: delete_selected(), danger=True),
                 ]
+                if w["type"] in ("ImageView", "VideoView"):
+                    media_kind = "video" if w["type"] == "VideoView" else "image"
+                    chips.insert(5, prop_chip("asset", w.get("asset", "Choose asset")[:16], lambda e, i=store.selected_widget_idx, m=media_kind: choose_widget_asset(i, m)))
+                prop_strip.controls = chips
             page.update()
 
-        drawer_items = []
+        drawer_items = [
+            ft.Text("SCREENS", size=9, weight=ft.FontWeight.W_800, color="#06B6D4"),
+        ]
+        for activity_name in store.activity_names():
+            selected = activity_name == store.active_activity_name
+            drawer_items.append(ft.Container(
+                bgcolor="#0D2030" if selected else "#101727",
+                border=ft.Border.all(1, "#06B6D4" if selected else "#22304D"),
+                border_radius=7,
+                padding=5,
+                on_click=lambda e, n=activity_name: select_activity(n),
+                content=ft.Text(activity_name.replace("Activity", ""), size=9, weight=ft.FontWeight.W_700, color="#E2E8F0", max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
+            ))
+        drawer_items.append(ft.Container(
+            bgcolor="#162036",
+            border=ft.Border.all(1, "#334155"),
+            border_radius=7,
+            padding=5,
+            on_click=open_add_activity,
+            content=ft.Text("+ Activity", size=9, weight=ft.FontWeight.W_800, color="#67E8F9"),
+        ))
+        drawer_items.append(ft.Divider(height=1, color="#22304D"))
         for name, letter, col in WIDGET_PALETTE:
             if letter is None:
                 drawer_items.append(
@@ -315,25 +478,29 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
                 )
             else:
                 drawer_items.append(
-                    ft.Container(
-                        bgcolor="#162036",
-                        border=ft.Border.all(1, "#22304D"),
-                        border_radius=9,
-                        padding=6,
-                        on_click=lambda e, t=name: add_widget(t),
-                        content=ft.Row(
-                            spacing=6,
-                            controls=[
-                                ft.Container(
-                                    width=20,
-                                    height=20,
-                                    border_radius=6,
-                                    bgcolor=col,
-                                    alignment=ft.Alignment(0, 0),
-                                    content=ft.Text(letter, size=10, weight=ft.FontWeight.W_800, color="#FFFFFF"),
-                                ),
-                                ft.Text(name, size=10.5, weight=ft.FontWeight.W_600, color="#E2E8F0"),
-                            ],
+                    ft.Draggable(
+                        group="palette-widget",
+                        data=name,
+                        content=ft.Container(
+                            bgcolor="#162036",
+                            border=ft.Border.all(1, "#22304D"),
+                            border_radius=9,
+                            padding=6,
+                            on_click=lambda e, t=name: add_widget(t),
+                            content=ft.Row(
+                                spacing=6,
+                                controls=[
+                                    ft.Container(
+                                        width=20,
+                                        height=20,
+                                        border_radius=6,
+                                        bgcolor=col,
+                                        alignment=ft.Alignment(0, 0),
+                                        content=ft.Text(letter, size=10, weight=ft.FontWeight.W_800, color="#FFFFFF"),
+                                    ),
+                                    ft.Text(name, size=10.5, weight=ft.FontWeight.W_600, color="#E2E8F0"),
+                                ],
+                            ),
                         ),
                     )
                 )
@@ -373,12 +540,20 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
                         content=ft.Row(
                             alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                             controls=[
-                                ft.Text(store.project.get("name", "App"), size=12, weight=ft.FontWeight.W_700, color="#FFFFFF"),
+                                ft.Text(f"{store.project.get('name', 'App')} · {store.active_activity_name}", size=11, weight=ft.FontWeight.W_700, color="#FFFFFF"),
                                 ft.Text("⋮", size=13, color="#FFFFFF"),
                             ],
                         ),
                     ),
-                    ft.Container(expand=True, padding=10, content=canvas_col),
+                    ft.Container(
+                        expand=True,
+                        padding=10,
+                        content=ft.DragTarget(
+                            group="palette-widget",
+                            content=canvas_col,
+                            on_accept=handle_palette_drop,
+                        ),
+                    ),
                 ],
             ),
         )
@@ -470,7 +645,7 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
             elif f == "view":
                 items = [
                     (f"{w['id']}:onClick", w["id"], "onClick listener", "👆", "#2563EB")
-                    for w in store.project.get("widgets", [])
+                    for w in store.active_widgets
                 ]
             else:
                 items = [
@@ -478,7 +653,7 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
                     for c in store.project.get("components", [])
                 ]
 
-            evs = store.project.get("events", {})
+            evs = store.active_events
             grid_col.controls.clear()
             for i in range(0, len(items), 2):
                 row_cards = []
@@ -544,6 +719,19 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
 
         def open_add_comp_modal(e):
             var_tf = ft.TextField(label="Component Variable Name", value=f"comp{len(store.project['components']) + 1}", dense=True)
+            firebase = store.project.get("firebase", {})
+
+            def available_component(component):
+                kind = component["type"]
+                if kind in ("FirebaseDB", "FirebaseAuth", "FirebaseStorage"):
+                    if not firebase.get("enabled") or not firebase.get("api_key"):
+                        return False
+                    if kind == "FirebaseDB":
+                        return bool(firebase.get("database_enabled", firebase.get("database_url")))
+                    if kind == "FirebaseStorage":
+                        return bool(firebase.get("storage_enabled", True) and firebase.get("storage_bucket"))
+                    return bool(firebase.get("auth_enabled", True))
+                return True
 
             def add_c(meta: dict):
                 cname = (var_tf.value or "").strip() or meta["defName"]
@@ -592,16 +780,16 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
                     ),
                 )
                 for c in COMPONENT_CATALOG
-                if c["type"] != "FirebaseDB" or store.project.get("firebase", {}).get("enabled")
+                if available_component(c)
             ]
-            firebase_hint = [] if store.project.get("firebase", {}).get("enabled") else [
+            firebase_hint = [] if all(available_component(c) for c in COMPONENT_CATALOG if c["type"].startswith("Firebase")) else [
                 ft.Container(
                     bgcolor="#172554",
                     border=ft.Border.all(1, "#3B82F6"),
                     border_radius=9,
                     padding=10,
                     content=ft.Text(
-                        "FirebaseDB appears here after you import google-services.json and enable Firebase in Home → Settings.",
+                        "Firebase Database/Auth/Storage appear after importing google-services.json and enabling each service in ⋮ → Configuration → Firebase.",
                         size=10,
                         color="#BFDBFE",
                     ),
@@ -624,6 +812,10 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
         def render_comps():
             comp_col.controls.clear()
             comps = store.project.get("components", [])
+            if not store.project.get("app_components_enabled", True):
+                comp_col.controls.append(ft.Text("AppComponent palette is turned off. Enable it in ⋮ → Configuration → Libraries.", size=12, color="#94A3B8"))
+                page.update()
+                return
             for idx, c in enumerate(comps):
                 comp_col.controls.append(
                     ft.Container(
@@ -675,9 +867,10 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
                     border_radius=16,
                     gradient=ft.LinearGradient(colors=["#2563EB", "#06B6D4"]),
                     alignment=ft.Alignment(0, 0),
-                    content=ft.Icon(ft.Icons.ADD, color="#FFFFFF", size=24),
-                    on_click=open_add_comp_modal,
-                ),
+                        content=ft.Icon(ft.Icons.ADD, color="#FFFFFF", size=24),
+                        on_click=open_add_comp_modal,
+                        visible=store.project.get("app_components_enabled", True),
+                    ),
             ],
         )
 
@@ -725,6 +918,7 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
                             controls=[
                                 ft.Text(p.get("name", "App"), size=14.5, weight=ft.FontWeight.W_800, color="#F8FAFC"),
                                 ft.Text(p.get("pkg", "com.app"), size=10, color="#06B6D4", font_family="monospace"),
+                                active_screen_label,
                             ],
                         ),
                     ],
@@ -734,6 +928,7 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
                     controls=[
                         ft.IconButton(icon=ft.Icons.CODE, icon_color="#CBD5E1", tooltip="Source Code", on_click=lambda e: open_code_modal("xml")),
                         ft.IconButton(icon=ft.Icons.DESCRIPTION_OUTLINED, icon_color="#CBD5E1", tooltip="Manifest", on_click=lambda e: open_code_modal("manifest")),
+                        ft.IconButton(icon=ft.Icons.MORE_VERT, icon_color="#06B6D4", tooltip="Configuration", on_click=lambda e: navigate("config")),
                     ],
                 ),
             ],
@@ -753,7 +948,7 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
                     border=ft.Border.all(1, "#22304D"),
                     border_radius=8,
                     padding=ft.Padding.symmetric(horizontal=10, vertical=5),
-                    content=ft.Text("main.xml ▾", size=11, weight=ft.FontWeight.W_700, color="#CBD5E1", font_family="monospace"),
+                    content=active_layout_label,
                 ),
                 ft.Container(
                     gradient=ft.LinearGradient(colors=["#10B981", "#059669"]),

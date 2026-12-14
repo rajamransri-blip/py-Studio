@@ -5,7 +5,7 @@ from state import BLOCK_CATEGORIES
 def build_logic_screen(page: ft.Page, store, navigate):
     ev_key = store.active_event_key
     ev_title = store.active_event_title
-    store.project.setdefault("events", {}).setdefault(ev_key, [])
+    store.active_events.setdefault(ev_key, [])
 
     chain_col = ft.Column(spacing=7, scroll=ft.ScrollMode.AUTO, expand=True)
     cat_row = ft.Row(spacing=6, scroll=ft.ScrollMode.AUTO)
@@ -13,7 +13,7 @@ def build_logic_screen(page: ft.Page, store, navigate):
 
     def snap_block(cat: str, blk: dict):
         cat_col = BLOCK_CATEGORIES[cat]["color"]
-        store.project["events"][ev_key].append(
+        store.active_events[ev_key].append(
             {
                 "cat": cat,
                 "color": cat_col,
@@ -26,12 +26,12 @@ def build_logic_screen(page: ft.Page, store, navigate):
         render_workspace()
 
     def remove_block(idx: int):
-        store.project["events"][ev_key].pop(idx)
+        store.active_events[ev_key].pop(idx)
         store.save()
         render_workspace()
 
     def edit_block_arg(idx: int):
-        blk = store.project["events"][ev_key][idx]
+        blk = store.active_events[ev_key][idx]
         arg_tf = ft.TextField(label="Argument Value", value=blk.get("arg", ""), dense=True)
         code_tf = ft.TextField(label="Java Code", value=blk.get("code", ""), multiline=True, min_lines=2, dense=True)
 
@@ -60,7 +60,7 @@ def build_logic_screen(page: ft.Page, store, navigate):
         )
 
     def render_workspace():
-        blocks = store.project["events"].get(ev_key, [])
+        blocks = store.active_events.get(ev_key, [])
         chain_col.controls.clear()
 
         for idx, b in enumerate(blocks):
@@ -122,6 +122,15 @@ def build_logic_screen(page: ft.Page, store, navigate):
         ]
 
         cat_obj = BLOCK_CATEGORIES[store.active_block_cat]
+        available_blocks = list(cat_obj["blocks"])
+        if store.active_block_cat == "Component":
+            for destination in store.activity_names():
+                if destination != store.active_activity_name:
+                    available_blocks.append({
+                        "label": f"Open {destination}",
+                        "arg": destination,
+                        "code": f"openScreen({destination}.class);",
+                    })
         pal_row.controls = [
             ft.Container(
                 bgcolor=cat_obj["color"],
@@ -130,7 +139,7 @@ def build_logic_screen(page: ft.Page, store, navigate):
                 content=ft.Text(f"+ {blk['label']}", size=11, weight=ft.FontWeight.W_700, color="#FFFFFF"),
                 on_click=lambda e, b=blk: snap_block(store.active_block_cat, b),
             )
-            for blk in cat_obj["blocks"]
+            for blk in available_blocks
         ]
         page.update()
 
@@ -148,7 +157,7 @@ def build_logic_screen(page: ft.Page, store, navigate):
                     alignment=ft.MainAxisAlignment.CENTER,
                     controls=[
                         ft.Text(ev_title, size=15, weight=ft.FontWeight.W_800, color="#F8FAFC"),
-                        ft.Text(f"{store.project['name']} • MainActivity.java", size=10, color="#06B6D4", font_family="monospace"),
+                        ft.Text(f"{store.project['name']} • {store.active_activity_name}.java", size=10, color="#06B6D4", font_family="monospace"),
                     ],
                 ),
             ],

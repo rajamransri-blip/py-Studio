@@ -69,63 +69,74 @@ def build_splash_screen(page: ft.Page, store, navigate):
 
 def build_permissions_screen(page: ft.Page, store, compiler, navigate):
     perm_buttons = {}
+    perm_states = {}
+    status_txt = ft.Text("Checking optional Android access…", size=10, color="#94A3B8")
 
-    continue_btn = ft.Container(
-        border_radius=14,
-        padding=ft.Padding.symmetric(vertical=14),
-        alignment=ft.Alignment(0, 0),
-        bgcolor="#1E293B",
-        content=ft.Text("Allow All Permissions to Continue", size=14, weight=ft.FontWeight.W_800, color="#94A3B8"),
-        on_click=lambda e: navigate("home") if all(store.perms.values()) else None,
-    )
+    def refresh_card(key):
+        granted = bool(store.perms.get(key, False))
+        button = perm_buttons.get(key)
+        state = perm_states.get(key)
+        if button:
+            button.bgcolor = "#0D332B" if granted else "#3B82F6"
+            button.border = ft.Border.all(1, "#10B981") if granted else None
+            button.content = ft.Text("✓ Granted" if granted else "Allow / Verify", size=11, weight=ft.FontWeight.W_700, color="#34D399" if granted else "#FFFFFF")
+        if state:
+            state.value = "Granted" if granted else "Not granted (optional)"
+            state.color = "#34D399" if granted else "#94A3B8"
 
-    def sync_continue():
-        all_ok = all(store.perms.values())
-        if all_ok:
-            continue_btn.bgcolor = None
-            continue_btn.gradient = ft.LinearGradient(colors=["#2563EB", "#06B6D4"])
-            continue_btn.content = ft.Text(
-                "Continue to SketchPy Studio →", size=14, weight=ft.FontWeight.W_800, color="#FFFFFF"
-            )
+    async def verify_permissions(e=None):
+        results = {}
+        for key in ("storage", "install", "notif"):
+            try:
+                results[key] = bool(await compiler.check_permission(key))
+            except Exception:
+                results[key] = False
+            store.perms[key] = results[key]
+            refresh_card(key)
+        if results.get("storage"):
+            moved = store.use_pys_folder()
+            status_txt.value = "All Files Access verified; projects are using /storage/emulated/0/Pys." if moved else "All Files Access is granted, but the shared Pys folder could not be written; private app storage remains active."
+            status_txt.color = "#34D399" if moved else "#FBBF24"
         else:
-            continue_btn.gradient = None
-            continue_btn.bgcolor = "#1E293B"
-            continue_btn.content = ft.Text(
-                "Allow All Permissions to Continue", size=14, weight=ft.FontWeight.W_800, color="#94A3B8"
-            )
+            status_txt.value = "APK building and SharedPreferences work without these optional permissions."
+            status_txt.color = "#94A3B8"
         page.update()
 
-    def make_grant_handler(key: str):
-        async def _grant(e):
+    def make_request_handler(key):
+        async def request_access(e):
             try:
                 await compiler.request_permission(key)
-            except Exception:
-                pass
-            store.perms[key] = True
-            btn = perm_buttons[key]
-            btn.bgcolor = "#0D332B"
-            btn.border = ft.Border.all(1, "#10B981")
-            btn.content = ft.Text("✓ Granted", size=11, weight=ft.FontWeight.W_700, color="#34D399")
-            sync_continue()
+                granted = bool(await compiler.check_permission(key))
+            except Exception as ex:
+                granted = False
+                status_txt.value = f"Permission check failed: {ex}"
+                status_txt.color = "#F87171"
+            store.perms[key] = granted
+            refresh_card(key)
+            if key == "storage" and granted:
+                moved = store.use_pys_folder()
+                status_txt.value = "Access verified; Pys project folder is ready." if moved else "Access granted, but Pys could not be written; app-private storage remains active."
+                status_txt.color = "#34D399" if moved else "#FBBF24"
+            elif not granted:
+                status_txt.value = "Android may have opened Settings or a consent dialog. Grant access there, return, then tap Allow / Verify again."
+                status_txt.color = "#FBBF24"
+            else:
+                status_txt.value = "Permission grant verified."
+                status_txt.color = "#34D399"
+            page.update()
+        return request_access
 
-        return _grant
-
-    def perm_card(key: str, emoji: str, title: str, subtitle: str):
-        granted = store.perms.get(key, False)
-        btn = ft.Container(
+    def perm_card(key, icon, title, subtitle):
+        state = ft.Text("Checking…", size=9, color="#94A3B8")
+        button = ft.Container(
             border_radius=10,
             padding=ft.Padding.symmetric(horizontal=12, vertical=8),
-            bgcolor="#0D332B" if granted else "#3B82F6",
-            border=ft.Border.all(1, "#10B981") if granted else None,
-            content=ft.Text(
-                "✓ Granted" if granted else "Allow",
-                size=11,
-                weight=ft.FontWeight.W_700,
-                color="#34D399" if granted else "#FFFFFF",
-            ),
-            on_click=make_grant_handler(key),
+            bgcolor="#3B82F6",
+            content=ft.Text("Allow / Verify", size=11, weight=ft.FontWeight.W_700, color="#FFFFFF"),
+            on_click=make_request_handler(key),
         )
-        perm_buttons[key] = btn
+        perm_buttons[key] = button
+        perm_states[key] = state
         return ft.Container(
             bgcolor="#101727",
             border=ft.Border.all(1, "#22304D"),
@@ -135,28 +146,31 @@ def build_permissions_screen(page: ft.Page, store, compiler, navigate):
                 spacing=12,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 controls=[
-                    ft.Container(
-                        width=44,
-                        height=44,
-                        border_radius=13,
-                        bgcolor="#162036",
-                        alignment=ft.Alignment(0, 0),
-                        content=ft.Text(emoji, size=20),
-                    ),
+                    ft.Container(width=44, height=44, border_radius=13, bgcolor="#162036", alignment=ft.Alignment(0, 0), content=ft.Text(icon, size=20)),
                     ft.Column(
                         expand=True,
                         spacing=3,
                         controls=[
                             ft.Text(title, size=13, weight=ft.FontWeight.W_700, color="#F8FAFC"),
-                            ft.Text(subtitle, size=11, color="#94A3B8"),
+                            ft.Text(subtitle, size=10, color="#94A3B8"),
+                            state,
                         ],
                     ),
-                    btn,
+                    button,
                 ],
             ),
         )
 
-    sync_continue()
+    continue_btn = ft.Container(
+        border_radius=14,
+        padding=ft.Padding.symmetric(vertical=14),
+        alignment=ft.Alignment(0, 0),
+        gradient=ft.LinearGradient(colors=["#2563EB", "#06B6D4"]),
+        content=ft.Text("Continue to SketchPy Studio →", size=14, weight=ft.FontWeight.W_800, color="#FFFFFF"),
+        on_click=lambda e: navigate("home"),
+    )
+
+    page.run_task(verify_permissions)
     return ft.Container(
         expand=True,
         bgcolor="#080C16",
@@ -164,23 +178,25 @@ def build_permissions_screen(page: ft.Page, store, compiler, navigate):
         content=ft.Column(
             expand=True,
             spacing=12,
+            scroll=ft.ScrollMode.AUTO,
             controls=[
                 ft.Container(
                     padding=ft.Padding.symmetric(horizontal=8, vertical=3),
                     border_radius=6,
                     bgcolor="#162036",
                     border=ft.Border.all(1, "#06B6D4"),
-                    content=ft.Text("FIRST-TIME SETUP", size=10, weight=ft.FontWeight.W_800, color="#06B6D4"),
+                    content=ft.Text("FIRST-TIME SETUP • OPTIONAL ACCESS", size=10, weight=ft.FontWeight.W_800, color="#06B6D4"),
                 ),
-                ft.Text("Required Permissions", size=22, weight=ft.FontWeight.W_800, color="#F8FAFC"),
+                ft.Text("Permissions & Storage", size=22, weight=ft.FontWeight.W_800, color="#F8FAFC"),
                 ft.Text(
-                    "On-device APK compile, project save, aur direct install ke liye niche diye gaye Android permissions allow karein.",
-                    size=12,
+                    "APK building and SharedPreferences use app-private storage and need no storage permission. Grant All Files Access only if you want projects and downloaded JAR libraries in the shared /storage/emulated/0/Pys folder. Install and notification access are optional too.",
+                    size=11,
                     color="#94A3B8",
                 ),
-                perm_card("storage", "📂", "All Files Storage Access", "Project XML/Java files save aur APK export ke liye."),
-                perm_card("install", "📦", "Install Unknown Apps", "Compiled & signed APK ko phone me direct install karne ke liye."),
-                perm_card("notif", "🔔", "Build Notifications", "Background AAPT2 / D8 compilation progress ke liye."),
+                perm_card("storage", "📂", "All Files Access → shared Pys folder", "Optional. On Android 11+, Android Settings opens; verify again after returning."),
+                perm_card("install", "📦", "Install unknown apps", "Optional. Needed only for direct APK installation from this app."),
+                perm_card("notif", "🔔", "Build notifications", "Optional. Used for build notifications on Android 13+."),
+                status_txt,
                 ft.Container(expand=True),
                 continue_btn,
             ],

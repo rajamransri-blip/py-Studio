@@ -388,7 +388,7 @@ def build_home_screen(page: ft.Page, store, navigate, trigger_quick_build, fireb
                         ),
                     ],
                 ),
-                ft.IconButton(icon=ft.Icons.SETTINGS, icon_color="#CBD5E1", tooltip="Project settings", on_click=lambda e: open_settings_modal()),
+                ft.IconButton(icon=ft.Icons.SETTINGS, icon_color="#CBD5E1", tooltip="Configuration", on_click=lambda e: navigate("config")),
             ],
         ),
     )

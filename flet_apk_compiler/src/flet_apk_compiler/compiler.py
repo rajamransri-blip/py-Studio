@@ -14,6 +14,12 @@ class ApkCompiler(ft.Service):
             {"perm_type": perm_type},
         )
 
+    async def check_permission(self, perm_type: str):
+        return await self._invoke_method(
+            "check_permission",
+            {"perm_type": perm_type},
+        )
+
     async def build_apk(
         self,
         project_dir: str,

@@ -33,6 +33,11 @@ class CompilerService extends FletService {
           'requestPermission',
           {'permType': args['perm_type'] ?? 'storage'},
         );
+      } else if (name == "check_permission") {
+        return await _channel.invokeMethod<bool>(
+          'checkPermission',
+          {'permType': args['perm_type'] ?? 'storage'},
+        );
       } else if (name == "build_apk") {
         final String? apkPath = await _channel.invokeMethod<String>(
           'buildApk',

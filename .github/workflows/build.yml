@@ -80,6 +80,7 @@ jobs:
           cp -R flet_apk_compiler/flutter/flet_apk_compiler flet_apk_compiler/src/flutter/
 
           python -m compileall -q src flet_apk_compiler/src/flet_apk_compiler
+          python -m unittest discover -s tests -v
           test -s "$JNI_DIR/libaapt2.so"
           test -s "$JNI_DIR/libzipalign.so"
           test -s "$ASSETS_DIR/android.jar"
@@ -127,7 +128,9 @@ jobs:
             SketchPy Studio offline Android IDE
 
             - ARM64 APK
-            - Offline on-device AAPT2, ECJ, D8 and ApkSig toolchain
-            - Optional Firebase Realtime Database REST configuration per project
+            - Offline on-device AAPT2, Eclipse ECJ 3.18, D8, zipalign and ApkSig toolchain
+            - Multi-Activity canvas, screen-specific widgets/events, and Activity navigation blocks
+            - Configurable widgets, assets, manifest permissions and direct JAR dependencies
+            - Firebase Realtime Database, email/password Auth and packaged-asset Storage REST components
             - App source and native compiler plugin are tracked in this repository
           files: release_out/SketchPy-Studio-arm64.apk

@@ -130,7 +130,7 @@ class CompilerEngine(
         )
 
         // STAGE 3: ECJ Java Compilation
-        onLog("[3/6] ECJ 3.32.0 compiling Java sources...")
+        onLog("[3/6] ECJ 3.18.0 compiling Java sources...")
         val javaFiles = mutableListOf<String>()
         File(projectDir, "java").walkTopDown()
             .filter { it.isFile && it.extension == "java" }
@@ -138,6 +138,15 @@ class CompilerEngine(
         genDir.walkTopDown()
             .filter { it.isFile && it.extension == "java" }
             .forEach { javaFiles.add(it.absolutePath) }
+
+        val libsDir = File(projectDir, "libs")
+        val dependencyJars = libsDir.listFiles()
+            ?.filter { it.isFile && it.extension.equals("jar", ignoreCase = true) }
+            ?.sortedBy { it.name }
+            ?: emptyList()
+        if (dependencyJars.isNotEmpty()) {
+            onLog("[DEPENDENCIES] ${dependencyJars.size} imported JAR file(s) on ECJ/D8 classpaths; AAR/transitive resolution is not supported.")
+        }
 
         if (javaFiles.isEmpty()) {
             throw RuntimeException("No .java source files found in workspace")
@@ -148,8 +157,13 @@ class CompilerEngine(
             "-nowarn",
             "-proc:none",
             "-bootclasspath", androidJar.absolutePath,
-            "-d", classesDir.absolutePath
-        ).apply { addAll(javaFiles) }
+        )
+        if (dependencyJars.isNotEmpty()) {
+            ecjArgs.add("-classpath")
+            ecjArgs.add(dependencyJars.joinToString(File.pathSeparator) { it.absolutePath })
+        }
+        ecjArgs.addAll(listOf("-d", classesDir.absolutePath))
+        ecjArgs.addAll(javaFiles)
 
         val outWriter = StringWriter()
         val errWriter = StringWriter()
@@ -177,8 +191,9 @@ class CompilerEngine(
             throw RuntimeException("No .class files produced by ECJ")
         }
 
+        val programFiles = classPaths + dependencyJars.map { it.toPath() }
         val d8Command = D8Command.builder()
-            .addProgramFiles(classPaths)
+            .addProgramFiles(programFiles)
             .addLibraryFiles(androidJar.toPath())
             .setMinApiLevel(safeMinSdk)
             .setOutput(dexDir.toPath(), OutputMode.DexIndexed)

@@ -1,19 +1,31 @@
 # SketchPy Studio
 
-SketchPy Studio is a Sketchware-inspired Android app builder. The Python/Flet UI lives in `src/`; the on-device compiler extension and its Dart/Kotlin bridge live in `flet_apk_compiler/`. These are maintained as normal repository source files instead of being generated only inside GitHub Actions.
+SketchPy Studio is a Sketchware-inspired Android app builder. Its Python/Flet UI is in `src/`. The on-device compiler and Dart/Kotlin bridge are in `flet_apk_compiler/` and are tracked as normal source files.
 
 ## Build the Studio APK
 
-Push to `main` or run **Build SketchPy Studio APK** from the repository's Actions tab. The workflow provisions Java 17, Python 3.12, Flet 1.1.4, Android API 35, and the ARM64 offline compiler assets; it builds an ARM64 APK, uploads it as a workflow artifact, and publishes a GitHub Release. The generated APK is distributed as an artifact/release asset rather than committed to Git.
+Push to `main` or run **Build SketchPy Studio APK** from GitHub Actions. The workflow provisions Java 17, Python 3.12, Flet 1.1.4, Android API 35 and ARM64 compiler assets. It builds an ARM64 APK, uploads a workflow artifact and publishes a GitHub Release.
 
-The Android app's own APK compiler bundles AAPT2, `android.jar`, ECJ, D8, zipalign, and ApkSig so projects can be compiled on-device without downloading a build toolchain. The current bundled native binaries target ARM64 Android devices. The signing key included in the Studio build is a debug key; use a separately controlled signing process for apps intended for production distribution.
+The installed app bundles AAPT2, Android `android.jar`, Eclipse ECJ 3.18, D8, zipalign and ApkSig for offline project builds. ECJ 3.18 is pinned because newer ECJ batch `FileSystem` code references `javax.lang.model.SourceVersion`, which Android does not provide. The Studio APK uses a debug signing key. Sign user apps with a separately controlled release key before distribution.
 
-## Firebase Realtime Database
+## Projects, screens and widgets
 
-From the project list, open **Settings**, choose the Android project, import its matching `google-services.json`, enter or confirm the HTTPS Realtime Database URL, enable Firebase Realtime Database, and save. The import validates that the JSON contains a client for the project's exact Android package. It adds Firebase configuration resources and a small asynchronous Realtime Database REST client to that project's generated APK. The visual Component palette includes set/get examples once Firebase is configured.
+The canvas supports separate Android Activities, such as `MainActivity` and `LoginActivity`. Each Activity has its own layout, widgets and event blocks. Add or select Activities from the **Screens** section of the canvas palette. In the logic workspace, use **Component → Open [Activity]** blocks to navigate between them. Android's back button returns to the prior Activity.
 
-This first offline Firebase integration supports Realtime Database REST reads and writes; it does not bundle Firebase Auth, Firestore, Analytics, or other Google SDKs. REST calls run as the unauthenticated client, so configure Firebase Realtime Database Security Rules appropriately and do not make private data publicly writable. `google-services.json` contains public client configuration, not a server credential.
+The widget palette includes layouts, text and input controls, switches, selection controls, progress indicators, image/video views and WebView. Reorder widgets on the canvas. Import images or videos from **⋮ → Configuration → Assets**, then assign them to an ImageView or VideoView. A VideoView with an assigned asset receives generated play-on-start logic.
 
-## Local checks
+The component palette includes Intent, SharedPreferences, Dialog, Timer, RequestNetwork, Vibrator and optional Firebase components. SharedPreferences are app-private and require no storage permission. Permission settings write selected entries into the generated manifest; Android runtime consent is still required where applicable.
 
-Run `python -m compileall -q src flet_apk_compiler/src/flet_apk_compiler` for Python syntax validation. The complete Android release build requires the Android SDK, Flutter/Flet build dependencies, and network access for initial workflow provisioning; APK builds inside the installed app use the bundled ARM64 toolchain offline.
+## Configuration and storage
+
+Open **⋮ → Configuration** for component toggles, Firebase settings, assets, project identity, manifest permissions and JAR dependencies. The optional All Files Access flow verifies Android's grant before moving project data to `/storage/emulated/0/Pys`. Without it, projects stay in app-private storage.
+
+Import individual `.jar` files or download direct Maven Central artifacts using `group:artifact:version[:classifier]`. The compiler places imported JARs on the ECJ classpath and sends them to D8. AAR files and automatic transitive dependency resolution are not supported; add all required JARs yourself.
+
+## Firebase scope
+
+Import the matching `google-services.json` and select the services to generate REST-based Firebase components. Supported operations are Realtime Database get/set, email/password Authentication sign-up/sign-in, and upload of packaged app assets to Firebase Storage. The app does not bundle Firebase SDKs and does not implement Firestore, OAuth, phone/MFA, token refresh, Storage downloads or resumable uploads. Firebase Security Rules remain the authorization boundary. Never include service-account credentials in a client app.
+
+## Checks
+
+Run `python -m compileall -q src flet_apk_compiler/src/flet_apk_compiler` and `python -m unittest discover -s tests -v` for local source checks. GitHub Actions builds the actual ARM64 Studio APK; the Android SDK and Flutter/Flet toolchain are not included in the local Python development environment.

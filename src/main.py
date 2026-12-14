@@ -5,6 +5,7 @@ from screens_setup import build_splash_screen, build_permissions_screen
 from screens_home import build_home_screen
 from screens_ide import build_ide_screen
 from screens_logic import build_logic_screen
+from screens_config import build_configuration_screen
 
 
 def main(page: ft.Page):
@@ -14,9 +15,11 @@ def main(page: ft.Page):
     page.padding = 0
 
     store = AppStore()
-    root_host = ft.Container(expand=True, bgcolor="#080C16")
     firebase_picker = ft.FilePicker()
+    asset_picker = ft.FilePicker()
     page.services.append(firebase_picker)
+    page.services.append(asset_picker)
+    navigation_stack = []
 
     # Live Build Modal State Refs
     build_ui = {
@@ -183,20 +186,67 @@ def main(page: ft.Page):
         store.active_event_title = event_title
         navigate("logic")
 
-    def navigate(screen: str):
+    def screen_content(screen: str):
         if screen == "splash":
-            root_host.content = build_splash_screen(page, store, navigate)
+            return build_splash_screen(page, store, navigate)
         elif screen == "perms":
-            root_host.content = build_permissions_screen(page, store, compiler, navigate)
+            return build_permissions_screen(page, store, compiler, navigate)
         elif screen == "home":
-            root_host.content = build_home_screen(page, store, navigate, open_build_modal, firebase_picker)
+            return build_home_screen(page, store, navigate, open_build_modal, firebase_picker)
         elif screen == "ide":
-            root_host.content = build_ide_screen(page, store, navigate, open_logic, open_build_modal)
+            return build_ide_screen(page, store, navigate, open_logic, open_build_modal)
         elif screen == "logic":
-            root_host.content = build_logic_screen(page, store, navigate)
+            return build_logic_screen(page, store, navigate)
+        elif screen == "config":
+            return build_configuration_screen(
+                page,
+                store,
+                lambda: navigate("back"),
+                firebase_picker,
+                asset_picker,
+            )
+        return ft.Container(expand=True, alignment=ft.Alignment(0, 0), content=ft.Text("Unknown screen"))
+
+    def navigate(screen: str):
+        if screen == "back":
+            if len(navigation_stack) > 1:
+                navigation_stack.pop()
+                page.views.pop()
+                page.update()
+            return
+
+        if screen in ("perms", "home"):
+            # Setup flow should not remain behind Home in the phone-back stack.
+            navigation_stack[:] = [screen]
+            page.views.clear()
+        elif navigation_stack and screen == navigation_stack[-1]:
+            return
+        elif len(navigation_stack) > 1 and screen == navigation_stack[-2]:
+            navigation_stack.pop()
+            page.views.pop()
+            page.update()
+            return
+        else:
+            navigation_stack.append(screen)
+
+        view = ft.View(
+            route=f"/{screen}",
+            bgcolor="#080C16",
+            padding=0,
+            controls=[ft.SafeArea(content=screen_content(screen), expand=True)],
+        )
+        page.views.append(view)
         page.update()
 
-    page.add(ft.SafeArea(root_host, expand=True))
+    def on_view_pop(e):
+        if len(page.views) > 1:
+            page.views.pop()
+            if navigation_stack:
+                navigation_stack.pop()
+            page.update()
+
+    page.on_view_pop = on_view_pop
+
     navigate("splash")
 
 

@@ -61,7 +61,10 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
-    implementation("org.eclipse.jdt:ecj:3.32.0")
+    // Newer ECJ batch FileSystem initialization loads javax.lang.model.SourceVersion,
+    // which is absent from Android's runtime. ECJ 3.18.0 is the Eclipse 4.12-era
+    // release that remains compatible with on-device compilation.
+    implementation("org.eclipse.jdt:ecj:3.18.0")
     implementation("com.android.tools:r8:8.13.23")
     implementation("com.android.tools.build:apksig:8.7.2")
 }
