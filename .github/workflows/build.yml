@@ -141,6 +141,7 @@ jobs:
 
               defaultConfig {
                   minSdk = 26
+                  consumerProguardFiles("consumer-rules.pro")
               }
 
               compileOptions {
@@ -176,6 +177,15 @@ jobs:
               implementation("com.android.tools:r8:8.13.23")
               implementation("com.android.tools.build:apksig:8.7.2")
           }
+          EOF
+
+          cat << 'EOF' > "$OLD_FLUTTER/android/consumer-rules.pro"
+          # Optional desktop-JDK APIs referenced by ECJ/R8 are not present on Android.
+          # ECJ runs with -proc:none; these annotation-processing APIs are not used.
+          -dontwarn javax.annotation.processing.**
+          -dontwarn javax.lang.model.**
+          -dontwarn javax.tools.**
+          -dontwarn javax.xml.stream.**
           EOF
 
           # 5. Auto-heal Flet Extension Wheel Structure (src/flutter/flet_apk_compiler + hatchling)
