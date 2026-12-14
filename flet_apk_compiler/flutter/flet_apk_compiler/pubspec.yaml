@@ -1,0 +1,19 @@
+name: flet_apk_compiler
+description: Native on-device Android APK compiler and permission helper for SketchPy Studio.
+version: 0.1.0
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+  flutter: ">=3.24.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flet: any
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.sketchpy.compiler
+        pluginClass: FletApkCompilerPlugin

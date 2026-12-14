@@ -1,0 +1,32 @@
+[project]
+name = "sketchpy_studio"
+version = "1.0.0"
+description = "SketchPy Studio Pro — Offline Android IDE & On-Device APK Compiler"
+requires-python = ">=3.11"
+dependencies = [
+  "flet==1.1.4",
+  "flet-apk-compiler",
+]
+
+[tool.flet]
+org = "com.sketchpy"
+product = "SketchPy Studio Pro"
+company = "SketchPy"
+build_number = 1
+
+[tool.flet.app]
+path = "src"
+module = "main"
+
+[tool.flet.dev_packages]
+flet-apk-compiler = "./flet_apk_compiler"
+
+[tool.flet.android]
+min_sdk_version = 26
+target_sdk_version = 35
+legacy_packaging = true
+
+[tool.flet.android.application]
+largeHeap = true
+extractNativeLibs = true
+requestLegacyExternalStorage = true
