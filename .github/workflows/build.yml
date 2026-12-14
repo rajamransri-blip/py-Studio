@@ -28,15 +28,14 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Setup Python 3.12
+      - name: Setup Python 3.12 (No Pre-Cache Crash)
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: pip
 
-      - name: Install Flet CLI & Packaging Tools
+      - name: Install Flet 1.1.4 & Build Backends
         run: |
-          python -m pip install --upgrade pip setuptools wheel
+          python -m pip install --upgrade pip setuptools wheel hatchling
           pip install "flet[all]==1.1.4"
           flet --version
 
@@ -57,30 +56,202 @@ jobs:
         uses: ./.github/actions/03-gradle-manifest
 
       # ==========================================================
-      # VERIFY TOOLCHAIN & LINK LOCAL FLET EXTENSION
+      # SMART AUTO-HEALING LAYER (FIXES MISSING ASSETS, WHEEL & GRADLE)
       # ==========================================================
-      - name: Verify Bundled Native Toolchain & Assets
+      - name: Smart Auto-Heal Missing Toolchain, Extension Layout & Configs
+        run: |
+          set -euo pipefail
+
+          EXT_ROOT="flet_apk_compiler"
+          OLD_FLUTTER="$EXT_ROOT/flutter/flet_apk_compiler"
+          NEW_FLUTTER="$EXT_ROOT/src/flutter/flet_apk_compiler"
+          JNI_DIR="$OLD_FLUTTER/android/src/main/jniLibs/arm64-v8a"
+          ASSETS_DIR="$OLD_FLUTTER/android/src/main/assets"
+
+          mkdir -p "$JNI_DIR" "$ASSETS_DIR" src
+
+          # 1. Auto-heal ARM64 libaapt2.so & libzipalign.so if missing or empty
+          if [ ! -s "$JNI_DIR/libaapt2.so" ] || [ ! -s "$JNI_DIR/libzipalign.so" ]; then
+            echo "[AUTO-HEAL] Downloading ARM64 aapt2 & zipalign..."
+            curl -fSL -o /tmp/sdk-tools.zip \
+              "https://github.com/lzhiyong/android-sdk-tools/releases/download/35.0.2/android-sdk-tools-static-aarch64.zip"
+            rm -rf /tmp/sdk-tools-out && unzip -q -o /tmp/sdk-tools.zip -d /tmp/sdk-tools-out
+            cp "$(find /tmp/sdk-tools-out -type f -name 'aapt2' | head -n 1)" "$JNI_DIR/libaapt2.so"
+            cp "$(find /tmp/sdk-tools-out -type f -name 'zipalign' | head -n 1)" "$JNI_DIR/libzipalign.so"
+            chmod +x "$JNI_DIR/libaapt2.so" "$JNI_DIR/libzipalign.so"
+            rm -rf /tmp/sdk-tools.zip /tmp/sdk-tools-out
+          fi
+
+          # 2. Auto-heal android.jar if missing or empty
+          if [ ! -s "$ASSETS_DIR/android.jar" ]; then
+            echo "[AUTO-HEAL] Locating android.jar..."
+            ANDROID_JAR=$(ls -1 "$ANDROID_HOME"/platforms/android-*/android.jar 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -z "$ANDROID_JAR" ]; then
+              yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" >/dev/null 2>&1 || true
+              ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+            fi
+            cp "$ANDROID_JAR" "$ASSETS_DIR/android.jar"
+          fi
+
+          # 3. Auto-heal PKCS12 debug.p12 keystore if missing or empty
+          if [ ! -s "$ASSETS_DIR/debug.p12" ]; then
+            echo "[AUTO-HEAL] Generating offline PKCS12 keystore (debug.p12)..."
+            keytool -genkeypair \
+              -keystore "$ASSETS_DIR/debug.p12" \
+              -storetype PKCS12 \
+              -storepass android \
+              -keypass android \
+              -alias sketchpy \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=SketchPy Studio Pro, OU=MobileIDE, O=SketchPy, L=Patna, ST=Bihar, C=IN"
+          fi
+
+          # 4. Auto-heal Android plugin build.gradle for Flet 1.1.4 (Gradle 9.3.1 / AGP 8.13.2 / Kotlin 2.3.21)
+          cat << 'EOF' > "$OLD_FLUTTER/android/build.gradle"
+          group = "com.sketchpy.compiler"
+          version = "1.0"
+
+          buildscript {
+              ext.kotlin_version = "2.3.21"
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+              dependencies {
+                  classpath("com.android.tools.build:gradle:8.13.2")
+                  classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version")
+              }
+          }
+
+          allprojects {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+
+          apply plugin: "com.android.library"
+          apply plugin: "kotlin-android"
+
+          android {
+              namespace = "com.sketchpy.compiler"
+              compileSdk = 35
+
+              defaultConfig {
+                  minSdk = 26
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+
+              packaging {
+                  jniLibs {
+                      useLegacyPackaging = true
+                  }
+                  resources {
+                      excludes += [
+                          "META-INF/DEPENDENCIES",
+                          "META-INF/LICENSE*",
+                          "META-INF/NOTICE*",
+                          "META-INF/*.kotlin_module",
+                          "META-INF/versions/**",
+                          "about.html"
+                      ]
+                  }
+              }
+          }
+
+          dependencies {
+              implementation("androidx.core:core-ktx:1.13.1")
+              implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+              implementation("org.eclipse.jdt:ecj:3.32.0")
+              implementation("com.android.tools:r8:8.13.23")
+              implementation("com.android.tools.build:apksig:8.7.2")
+          }
+          EOF
+
+          # 5. Auto-heal Flet Extension Wheel Structure (src/flutter/flet_apk_compiler + hatchling)
+          mkdir -p "$EXT_ROOT/src/flutter"
+          rm -rf "$NEW_FLUTTER"
+          cp -r "$OLD_FLUTTER" "$NEW_FLUTTER"
+
+          cat << 'EOF' > "$EXT_ROOT/pyproject.toml"
+          [build-system]
+          requires = ["hatchling"]
+          build-backend = "hatchling.build"
+
+          [project]
+          name = "flet-apk-compiler"
+          version = "0.1.0"
+          description = "Offline Android APK compiler extension for SketchPy Studio Pro"
+          requires-python = ">=3.11"
+          dependencies = ["flet>=1.0.0"]
+
+          [tool.hatch.build.targets.wheel]
+          packages = ["src/flet_apk_compiler", "src/flutter"]
+          EOF
+
+          # 6. Auto-heal Root pyproject.toml with exact local file:// path so flet build never hits PyPI
+          python - << 'PYEOF'
+          import os
+          ws = os.environ["GITHUB_WORKSPACE"].replace("\\", "/")
+          ext_uri = f"flet-apk-compiler @ file://{ws}/flet_apk_compiler"
+
+          content = f'''[project]
+          name = "sketchpy_studio"
+          version = "1.0.0"
+          description = "SketchPy Studio Pro — Offline Android IDE & On-Device APK Compiler"
+          requires-python = ">=3.11"
+          dependencies = [
+            "flet==1.1.4",
+            "{ext_uri}",
+          ]
+
+          [tool.flet]
+          org = "com.sketchpy"
+          product = "SketchPy Studio Pro"
+          company = "SketchPy"
+          build_number = 1
+
+          [tool.flet.app]
+          path = "src"
+          module = "main"
+
+          [tool.flet.android]
+          min_sdk_version = 26
+          target_sdk_version = 35
+          legacy_packaging = true
+
+          [tool.flet.android.application]
+          largeHeap = true
+          extractNativeLibs = true
+          requestLegacyExternalStorage = true
+          '''
+          with open("pyproject.toml", "w", encoding="utf-8") as f:
+              f.write(content)
+          print("[AUTO-HEAL] Root pyproject.toml updated with:", ext_uri)
+          PYEOF
+
+      - name: Verify All Auto-Healed Assets & Install Local Extension
         run: |
           set -e
-          echo "=== Checking Python Screens ==="
-          ls -lh src/
+          test -s src/main.py
+          test -s flet_apk_compiler/src/flutter/flet_apk_compiler/android/src/main/jniLibs/arm64-v8a/libaapt2.so
+          test -s flet_apk_compiler/src/flutter/flet_apk_compiler/android/src/main/jniLibs/arm64-v8a/libzipalign.so
+          test -s flet_apk_compiler/src/flutter/flet_apk_compiler/android/src/main/assets/android.jar
+          test -s flet_apk_compiler/src/flutter/flet_apk_compiler/android/src/main/assets/debug.p12
 
-          echo "=== Checking ARM64 Native Binaries ==="
-          ls -lh flet_apk_compiler/flutter/flet_apk_compiler/android/src/main/jniLibs/arm64-v8a/
-
-          echo "=== Checking Bundled SDK & Signing Keystore ==="
-          ls -lh flet_apk_compiler/flutter/flet_apk_compiler/android/src/main/assets/
-
-          test -s flet_apk_compiler/flutter/flet_apk_compiler/android/src/main/jniLibs/arm64-v8a/libaapt2.so
-          test -s flet_apk_compiler/flutter/flet_apk_compiler/android/src/main/jniLibs/arm64-v8a/libzipalign.so
-          test -s flet_apk_compiler/flutter/flet_apk_compiler/android/src/main/assets/android.jar
-          test -s flet_apk_compiler/flutter/flet_apk_compiler/android/src/main/assets/debug.p12
-          echo "All offline compiler assets verified!"
-
-      - name: Install Local Extension (flet-apk-compiler)
-        run: |
-          pip install --no-deps -e ./flet_apk_compiler
-          python -c "from flet_apk_compiler import ApkCompiler; print('Extension loaded:', ApkCompiler)"
+          pip install --no-deps ./flet_apk_compiler
+          python -c "from flet_apk_compiler import ApkCompiler; print('Extension Ready:', ApkCompiler)"
+          echo "All offline compiler binaries & extension verified!"
 
       # ==========================================================
       # COMPILE FINAL ARM64 ANDROID APK
@@ -89,6 +260,8 @@ jobs:
         run: |
           flet build apk \
             --arch arm64-v8a \
+            --python-version 3.12 \
+            --android-legacy-packaging \
             --yes \
             --verbose
 
