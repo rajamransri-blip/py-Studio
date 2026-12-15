@@ -139,6 +139,18 @@ BLOCK_CATEGORIES = {
     },
 }
 
+SHARED_WORKSPACE_DIRS = (
+    "assets",
+    "src/assets",
+    "lib",
+    "block",
+    "blocks",
+    "resources",
+    "preinstall",
+    "build",
+    "temp",
+)
+
 
 def _add_block(category: str, label: str, arg: str, code: str):
     BLOCK_CATEGORIES[category]["blocks"].append({
@@ -496,6 +508,7 @@ class AppStore:
         self.perms = {"storage": False, "install": False, "notif": False}
         self.last_apk_path = None
         self.build_log_path = os.path.join(self.root_dir, "sketchpy_build_log.json")
+        self.ensure_workspace_layout()
 
     def _load(self):
         if os.path.exists(self.db_path):
@@ -520,6 +533,34 @@ class AppStore:
     def complete_setup(self):
         self.setup_complete = True
         self.save()
+
+    def ensure_workspace_layout(self, root: str | None = None) -> None:
+        """Create the editable All-Tool/Pys-style workspace folders."""
+        root = root or self.root_dir
+        for relative in SHARED_WORKSPACE_DIRS:
+            os.makedirs(os.path.join(root, relative), exist_ok=True)
+        project_root = os.path.join(root, f"project_{self.project.get('id', 601)}")
+        for relative in ("assets", os.path.join("src", "assets"), "libs", "lib", "block"):
+            os.makedirs(os.path.join(project_root, relative), exist_ok=True)
+
+    def external_blocks(self, category: str) -> list[dict]:
+        """Load optional block JSON files from the shared block folder."""
+        loaded = []
+        for folder in (os.path.join(self.root_dir, "block"), os.path.join(self.root_dir, "blocks")):
+            if not os.path.isdir(folder):
+                continue
+            for filename in sorted(os.listdir(folder)):
+                if not filename.lower().endswith(".json"):
+                    continue
+                try:
+                    with open(os.path.join(folder, filename), "r", encoding="utf-8") as handle:
+                        data = json.load(handle)
+                    rows = data.get(category, []) if isinstance(data, dict) else []
+                    if isinstance(rows, list):
+                        loaded.extend(row for row in rows if isinstance(row, dict) and row.get("label") and row.get("code"))
+                except (OSError, json.JSONDecodeError):
+                    continue
+        return loaded
 
     def record_build_log(self, message: str, color: str = "#38BDF8"):
         rows = self.read_build_log()
@@ -602,7 +643,7 @@ class AppStore:
         old_root = self.root_dir
         try:
             os.makedirs(target, exist_ok=True)
-            os.makedirs(os.path.join(target, "assets"), exist_ok=True)
+            self.ensure_workspace_layout(target)
             probe = os.path.join(target, ".write_test")
             with open(probe, "w", encoding="utf-8") as handle:
                 handle.write("ok")
@@ -635,18 +676,20 @@ class AppStore:
 
             shared_assets = os.path.join(target, "assets")
             for project_name in os.listdir(target):
-                project_assets = os.path.join(target, project_name, "assets")
-                if not os.path.isdir(project_assets):
-                    continue
-                for asset_name in os.listdir(project_assets):
-                    source = os.path.join(project_assets, asset_name)
-                    destination = os.path.join(shared_assets, asset_name)
-                    if os.path.isfile(source) and not os.path.exists(destination):
-                        shutil.copy2(source, destination)
+                for relative in ("assets", os.path.join("src", "assets")):
+                    project_assets = os.path.join(target, project_name, relative)
+                    if not os.path.isdir(project_assets):
+                        continue
+                    for asset_name in os.listdir(project_assets):
+                        source = os.path.join(project_assets, asset_name)
+                        destination = os.path.join(shared_assets, asset_name)
+                        if os.path.isfile(source) and not os.path.exists(destination):
+                            shutil.copy2(source, destination)
 
             self.root_dir = target
             self.db_path = target_db
             self.build_log_path = os.path.join(target, "sketchpy_build_log.json")
+            self.ensure_workspace_layout(target)
             self.save()
             return True
         except (OSError, PermissionError):
@@ -659,16 +702,26 @@ class AppStore:
         return os.path.join(self.root_dir, f"project_{self.project.get('id', 601)}")
 
     def project_assets(self) -> list[str]:
-        folder = os.path.join(self.project_dir(), "assets")
-        if not os.path.isdir(folder):
-            return []
-        return sorted(name for name in os.listdir(folder) if os.path.isfile(os.path.join(folder, name)))
+        names = set()
+        for relative in ("assets", os.path.join("src", "assets")):
+            folder = os.path.join(self.project_dir(), relative)
+            if os.path.isdir(folder):
+                names.update(name for name in os.listdir(folder) if os.path.isfile(os.path.join(folder, name)))
+        return sorted(names)
+
+    def _find_project_asset(self, filename: str) -> str:
+        safe_name = _safe_filename(filename)
+        for relative in ("assets", os.path.join("src", "assets")):
+            candidate = os.path.join(self.project_dir(), relative, safe_name)
+            if os.path.isfile(candidate):
+                return candidate
+        return os.path.join(self.project_dir(), "assets", safe_name)
 
     def add_asset(self, filename: str, content: bytes) -> str:
         if not content or len(content) > 150 * 1024 * 1024:
             raise ValueError("Choose a non-empty asset smaller than 150 MB.")
         safe_name = _safe_filename(filename, "asset.bin")
-        folder = os.path.join(self.project_dir(), "assets")
+        folder = os.path.join(self.project_dir(), "src", "assets")
         os.makedirs(folder, exist_ok=True)
         target = os.path.join(folder, safe_name)
         stem, ext = os.path.splitext(safe_name)
@@ -684,12 +737,20 @@ class AppStore:
             shared_target = os.path.join(shared_folder, os.path.basename(target))
             if os.path.abspath(shared_target) != os.path.abspath(target):
                 shutil.copyfile(target, shared_target)
+        # Keep the legacy project/assets path in sync for existing exporters and tools.
+        legacy_folder = os.path.join(self.project_dir(), "assets")
+        os.makedirs(legacy_folder, exist_ok=True)
+        legacy_target = os.path.join(legacy_folder, os.path.basename(target))
+        if os.path.abspath(legacy_target) != os.path.abspath(target):
+            shutil.copyfile(target, legacy_target)
         return os.path.basename(target)
 
     def remove_asset(self, filename: str):
-        target = os.path.join(self.project_dir(), "assets", _safe_filename(filename))
-        if os.path.isfile(target):
-            os.remove(target)
+        safe_name = _safe_filename(filename)
+        for relative in ("assets", os.path.join("src", "assets")):
+            target = os.path.join(self.project_dir(), relative, safe_name)
+            if os.path.isfile(target):
+                os.remove(target)
         if self.project.get("icon_asset") == _safe_filename(filename):
             self.project.pop("icon_asset", None)
             self.save()
@@ -708,10 +769,30 @@ class AppStore:
         self.save()
 
     def project_libraries(self) -> list[str]:
-        folder = os.path.join(self.project_dir(), "libs")
-        if not os.path.isdir(folder):
-            return []
-        return sorted(name for name in os.listdir(folder) if name.lower().endswith(".jar") and os.path.isfile(os.path.join(folder, name)))
+        names = set()
+        for relative in ("libs", "lib"):
+            folder = os.path.join(self.project_dir(), relative)
+            if os.path.isdir(folder):
+                names.update(name for name in os.listdir(folder) if name.lower().endswith(".jar") and os.path.isfile(os.path.join(folder, name)))
+        return sorted(names)
+
+    def sync_shared_libraries(self) -> list[str]:
+        """Copy valid JARs from All-Tool/lib into the project's compiler libs."""
+        destination_dir = os.path.join(self.project_dir(), "libs")
+        os.makedirs(destination_dir, exist_ok=True)
+        copied = []
+        for source_dir in (os.path.join(self.root_dir, "lib"), os.path.join(self.root_dir, "libs")):
+            if not os.path.isdir(source_dir):
+                continue
+            for name in sorted(os.listdir(source_dir)):
+                source = os.path.join(source_dir, name)
+                if not name.lower().endswith(".jar") or not os.path.isfile(source):
+                    continue
+                destination = os.path.join(destination_dir, _safe_filename(name, "library.jar"))
+                if os.path.abspath(source) != os.path.abspath(destination):
+                    shutil.copy2(source, destination)
+                copied.append(os.path.basename(destination))
+        return sorted(set(copied))
 
     def add_library(self, filename: str, content: bytes) -> str:
         if not filename.lower().endswith(".jar"):
@@ -981,7 +1062,7 @@ class AppStore:
             decls.append(f"    private {java_cls} {wid};")
             binds.append(f"        {wid} = findViewById(R.id.{wid});")
             asset_name = _safe_filename(w.get("asset", "")) if w.get("asset") else ""
-            asset_path = os.path.join(self.project_dir(), "assets", asset_name) if asset_name else ""
+            asset_path = self._find_project_asset(asset_name) if asset_name else ""
             if asset_name and os.path.isfile(asset_path):
                 resource = _safe_resource_name(asset_name)
                 if w.get("type") == "VideoView":
@@ -1439,7 +1520,7 @@ public class {class_name} extends Activity {{
         icon_extension = os.path.splitext(icon_asset or "")[1].lower()
         if icon_asset in self.project_assets() and icon_extension in {".png", ".jpg", ".jpeg", ".webp"}:
             shutil.copyfile(
-                os.path.join(proj_dir, "assets", _safe_filename(icon_asset)),
+                self._find_project_asset(icon_asset),
                 os.path.join(res_drawable, "app_icon" + icon_extension),
             )
         else:
@@ -1466,10 +1547,14 @@ public class {class_name} extends Activity {{
             shutil.rmtree(raw_dir)
         os.makedirs(raw_dir, exist_ok=True)
         for asset_name in self.project_assets():
-            source = os.path.join(proj_dir, "assets", asset_name)
+            source = self._find_project_asset(asset_name)
             extension = os.path.splitext(asset_name)[1].lower()
             resource_file = f"{_safe_resource_name(asset_name)}{extension}"
             shutil.copyfile(source, os.path.join(raw_dir, resource_file))
+
+        # All-Tool/lib is an editable shared dependency drop-in. The Kotlin
+        # compiler consumes project/libs for both ECJ and D8, so sync it here.
+        self.sync_shared_libraries()
 
         strings_xml = (
             '<?xml version="1.0" encoding="utf-8"?>\n'

@@ -206,6 +206,42 @@ class ProjectFeatureRegressionTests(unittest.TestCase):
         self.assertEqual(second, "sample_2.jar")
         self.assertEqual(self.store.project_libraries(), ["sample.jar", "sample_2.jar"])
 
+    def test_all_tool_workspace_bootstrap_has_editable_folders(self):
+        expected = ["assets", "src/assets", "lib", "block", "blocks", "resources", "preinstall", "build", "temp"]
+        for relative in expected:
+            self.assertTrue(os.path.isdir(os.path.join(self.temp_dir.name, relative)), relative)
+        project_dir = self.store.project_dir()
+        self.assertTrue(os.path.isdir(os.path.join(project_dir, "src", "assets")))
+        self.assertTrue(os.path.isdir(os.path.join(project_dir, "libs")))
+
+    def test_manual_src_assets_video_is_discovered_and_packaged(self):
+        source_dir = os.path.join(self.store.project_dir(), "src", "assets")
+        os.makedirs(source_dir, exist_ok=True)
+        with open(os.path.join(source_dir, "manual-video.mp4"), "wb") as handle:
+            handle.write(b"manual-video-payload")
+        self.store.active_widgets.append({"id": "video1", "type": "VideoView", "text": "", "asset": "manual-video.mp4"})
+        self.assertIn("manual-video.mp4", self.store.project_assets())
+        self.assertIn("R.raw.manual_video_mp4", self.store.generate_java())
+        project_dir, _, _ = self.store.export_android_workspace()
+        self.assertTrue(os.path.isfile(os.path.join(project_dir, "res", "raw", "manual_video_mp4.mp4")))
+
+    def test_shared_lib_jars_are_synced_into_project_compiler_libs(self):
+        import zipfile
+        shared = os.path.join(self.temp_dir.name, "lib", "core-lambda-stubs.jar")
+        with zipfile.ZipFile(shared, "w") as jar:
+            jar.writestr("example/Stub.class", b"class")
+        self.store.export_android_workspace()
+        self.assertIn("core-lambda-stubs.jar", self.store.project_libraries())
+        self.assertTrue(os.path.isfile(os.path.join(self.store.project_dir(), "libs", "core-lambda-stubs.jar")))
+
+    def test_external_json_blocks_are_loaded_without_executing_code(self):
+        block_file = os.path.join(self.temp_dir.name, "block", "custom.json")
+        with open(block_file, "w", encoding="utf-8") as handle:
+            json.dump({"Component": [{"label": "Custom safe block", "arg": "x", "code": "x = 1;"}]}, handle)
+        blocks = self.store.external_blocks("Component")
+        self.assertEqual(blocks[0]["label"], "Custom safe block")
+        self.assertEqual(blocks[0]["code"], "x = 1;")
+
     def test_requestnetwork_component_and_logic_blocks_generate_client_methods(self):
         self.store.project["components"].append({"name": "req", "type": "RequestNetwork"})
         for block in BLOCK_CATEGORIES["Component"]["blocks"]:

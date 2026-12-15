@@ -34,6 +34,12 @@ def build_logic_screen(page: ft.Page, store, navigate):
 
     def available_for(category: str) -> list[dict]:
         blocks = list(BLOCK_CATEGORIES[category]["blocks"])
+        for external in store.external_blocks(category):
+            blocks.append({
+                "label": str(external["label"])[:120],
+                "arg": str(external.get("arg", ""))[:400],
+                "code": str(external["code"])[:8000],
+            })
         if category == "Component":
             for destination in store.activity_names():
                 if destination != store.active_activity_name:

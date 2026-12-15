@@ -22,6 +22,10 @@ Open **⋮ → Configuration** for component toggles, Firebase settings, assets,
 
 Import individual `.jar` files or download direct Maven Central artifacts using `group:artifact:version[:classifier]`. The compiler places imported JARs on the ECJ classpath and sends them to D8. AAR files and automatic transitive dependency resolution are not supported; add all required JARs yourself.
 
+The All-Tool workspace bootstraps `assets`, `src/assets`, `lib`, `block`/`blocks`, `resources`, `preinstall`, `build` and `temp`. A manually copied project video under `project_<id>/src/assets/` appears in the Canvas asset selector when its filename is assigned to a VideoView, is generated as an `R.raw` resource, and is packaged into the debug APK. Valid `.jar` files dropped into the shared `lib` folder are synchronized into the selected project's `libs` folder before export and are used by both ECJ and D8. JSON block definitions in `block` or `blocks` are added to the Logic palette as data-only custom blocks; arbitrary code is never executed by the app.
+
+The repository's [`assets/` upload area](assets/README.md) includes a `preinstall` slot for optional files such as `core-lambda-stubs.jar`, `android.jar.zip`, `dexs.zip`, `libs.zip`, `jaisw.activity-1.11.0` and `testkey.zip`. These placeholders do not replace the reproducible CI toolchain automatically; the workflow always checks out the repository first, then provisions its build tools, runs tests, and builds the APK from the checked-out source.
+
 ## Firebase scope
 
 Import the matching `google-services.json` and select the services to generate REST-based Firebase components. Supported operations are Realtime Database get/set, email/password Authentication sign-up/sign-in, and upload of packaged app assets to Firebase Storage. The app does not bundle Firebase SDKs and does not implement Firestore, OAuth, phone/MFA, token refresh, Storage downloads or resumable uploads. Firebase Security Rules remain the authorization boundary. Never include service-account credentials in a client app.
