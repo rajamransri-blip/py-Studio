@@ -167,7 +167,7 @@ def build_permissions_screen(page: ft.Page, store, compiler, navigate):
         alignment=ft.Alignment(0, 0),
         gradient=ft.LinearGradient(colors=["#2563EB", "#06B6D4"]),
         content=ft.Text("Continue to SketchPy Studio →", size=14, weight=ft.FontWeight.W_800, color="#FFFFFF"),
-        on_click=lambda e: navigate("home"),
+        on_click=lambda e: (store.complete_setup(), navigate("home")),
     )
 
     page.run_task(verify_permissions)
@@ -189,7 +189,7 @@ def build_permissions_screen(page: ft.Page, store, compiler, navigate):
                 ),
                 ft.Text("Permissions & Storage", size=22, weight=ft.FontWeight.W_800, color="#F8FAFC"),
                 ft.Text(
-                    "APK building and SharedPreferences use app-private storage and need no storage permission. Grant All Files Access only if you want projects and downloaded JAR libraries in the shared /storage/emulated/0/Pys folder. Install and notification access are optional too.",
+                    "This setup screen appears only once. APK building and SharedPreferences use app-private storage and need no storage permission. Grant All Files Access only if you want projects and downloaded JAR libraries in the shared /storage/emulated/0/Pys folder. Install and notification access are optional too.",
                     size=11,
                     color="#94A3B8",
                 ),

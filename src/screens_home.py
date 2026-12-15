@@ -2,7 +2,7 @@ import flet as ft
 from state import is_firebase_database_url, parse_google_services_json
 
 
-def build_home_screen(page: ft.Page, store, navigate, trigger_quick_build, firebase_picker):
+def build_home_screen(page: ft.Page, store, navigate, trigger_quick_build, firebase_picker, asset_picker=None):
     list_col = ft.Column(spacing=11, scroll=ft.ScrollMode.AUTO, expand=True)
     count_txt = ft.Text(f"MY PROJECTS ({len(store.projects)})", size=11, weight=ft.FontWeight.W_800, color="#94A3B8")
     def open_project(idx: int):
@@ -242,7 +242,7 @@ def build_home_screen(page: ft.Page, store, navigate, trigger_quick_build, fireb
         page.update()
 
     def open_create_modal(e):
-        picked = {"icon": "🚀", "theme": "#2563EB"}
+        picked = {"icon": "🚀", "theme": "#2563EB", "icon_file": None}
         name_tf = ft.TextField(label="Application Name", value="Smart Tools Pro", dense=True)
         pkg_tf = ft.TextField(label="Package Name", value="com.sketchpy.smarttools", dense=True)
         ver_tf = ft.TextField(label="Version Name", value="1.0", dense=True, expand=True)
@@ -260,6 +260,30 @@ def build_home_screen(page: ft.Page, store, navigate, trigger_quick_build, fireb
 
         icon_row = ft.Row(spacing=6, wrap=True)
         color_row = ft.Row(spacing=8)
+        icon_status = ft.Text("Emoji icon selected. Pick a PNG/JPG/WebP from Gallery if needed.", size=10, color="#94A3B8")
+
+        async def pick_gallery_icon(ev):
+            if asset_picker is None:
+                icon_status.value = "Gallery picker is unavailable on this platform."
+                page.update()
+                return
+            try:
+                files = await asset_picker.pick_files(
+                    dialog_title="Choose launcher icon from Gallery",
+                    file_type=ft.FilePickerFileType.CUSTOM,
+                    allowed_extensions=["png", "jpg", "jpeg", "webp"],
+                    allow_multiple=False,
+                    with_data=True,
+                )
+                if files:
+                    picked["icon_file"] = files[0]
+                    icon_status.value = f"Gallery icon ready: {files[0].name}"
+                    icon_status.color = "#34D399"
+                    page.update()
+            except Exception as ex:
+                icon_status.value = f"Icon pick failed: {ex}"
+                icon_status.color = "#F87171"
+                page.update()
 
         def refresh_pickers():
             icon_row.controls = [
@@ -322,6 +346,12 @@ def build_home_screen(page: ft.Page, store, navigate, trigger_quick_build, fireb
                 },
             }
             store.projects.insert(0, new_proj)
+            if picked.get("icon_file"):
+                try:
+                    new_proj["icon_asset"] = store.add_asset(picked["icon_file"].name, picked["icon_file"].bytes or b"")
+                except Exception as ex:
+                    icon_status.value = f"Project created, but icon import failed: {ex}"
+                    icon_status.color = "#FBBF24"
             store.save()
             page.pop_dialog()
             open_project(0)
@@ -340,6 +370,7 @@ def build_home_screen(page: ft.Page, store, navigate, trigger_quick_build, fireb
                     controls=[
                         ft.Text("App Icon", size=11, color="#94A3B8"),
                         icon_row,
+                        ft.Row(spacing=8, controls=[ft.OutlinedButton("Pick icon from Gallery", icon=ft.Icons.IMAGE_OUTLINED, on_click=pick_gallery_icon), icon_status]),
                         name_tf,
                         pkg_tf,
                         ft.Row([ver_tf, sdk_dd], spacing=8),

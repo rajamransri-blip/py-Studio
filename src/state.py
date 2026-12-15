@@ -4,6 +4,7 @@ import re
 import shutil
 import tempfile
 from datetime import datetime
+import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape
 from urllib.parse import urlparse
 
@@ -484,7 +485,7 @@ class AppStore:
         self.root_dir = self.app_data_root
         os.makedirs(self.root_dir, exist_ok=True)
         self.db_path = os.path.join(self.root_dir, "sketchpy_projects.json")
-        self.projects = self._load()
+        self.projects, self.setup_complete = self._load()
         self.current_idx = 0
         self.selected_widget_idx = 0
         self.ide_tab = "view"
@@ -501,18 +502,24 @@ class AppStore:
             try:
                 with open(self.db_path, "r", encoding="utf-8") as f:
                     data = json.load(f)
+                    if isinstance(data, dict) and isinstance(data.get("projects"), list) and data["projects"]:
+                        return data["projects"], bool(data.get("setup_complete", False))
                     if isinstance(data, list) and data:
-                        return data
+                        return data, False
             except Exception:
                 pass
-        return json.loads(json.dumps(DEFAULT_PROJECTS))
+        return json.loads(json.dumps(DEFAULT_PROJECTS)), False
 
     def save(self):
         try:
             with open(self.db_path, "w", encoding="utf-8") as f:
-                json.dump(self.projects, f, indent=2)
+                json.dump({"projects": self.projects, "setup_complete": self.setup_complete}, f, indent=2)
         except Exception:
             pass
+
+    def complete_setup(self):
+        self.setup_complete = True
+        self.save()
 
     def record_build_log(self, message: str, color: str = "#38BDF8"):
         rows = self.read_build_log()
@@ -779,6 +786,9 @@ class AppStore:
     def generate_xml(self, activity_name: str | None = None) -> str:
         p = self.project
         activity_name = activity_name or self.active_activity_name
+        overrides = p.get("xml_overrides", {})
+        if isinstance(overrides, dict) and overrides.get(activity_name):
+            return str(overrides[activity_name])
         widgets = self.activity_widgets_for(activity_name)
         theme = _safe_color(p.get("theme", "#2563EB"), "#2563EB")
         app_title = escape(str(p.get("name", "MySketchApp")), {'"': "&quot;"})
@@ -892,6 +902,25 @@ class AppStore:
 
         lines.extend(["        </LinearLayout>", "    </ScrollView>", "</LinearLayout>"])
         return "\n".join(lines)
+
+    def save_xml_override(self, activity_name: str, source: str) -> None:
+        try:
+            root = ET.fromstring(source)
+        except ET.ParseError as exc:
+            raise ValueError(f"XML is not valid: {exc}") from exc
+        root_name = root.tag.split("}")[-1]
+        if root_name not in {"LinearLayout", "ScrollView", "FrameLayout", "RelativeLayout", "ConstraintLayout"}:
+            raise ValueError("The root must be an Android layout container.")
+        self.project.setdefault("xml_overrides", {})[activity_name] = source.strip()
+        self.save()
+
+    def clear_xml_override(self, activity_name: str) -> None:
+        overrides = self.project.get("xml_overrides", {})
+        if isinstance(overrides, dict):
+            overrides.pop(activity_name, None)
+            if not overrides:
+                self.project.pop("xml_overrides", None)
+            self.save()
 
     def generate_java(self, activity_name: str | None = None) -> str:
         p = self.project

@@ -233,7 +233,7 @@ def main(page: ft.Page):
         elif screen == "perms":
             return build_permissions_screen(page, store, compiler, navigate)
         elif screen == "home":
-            return build_home_screen(page, store, navigate, open_build_modal, firebase_picker)
+            return build_home_screen(page, store, navigate, open_build_modal, firebase_picker, asset_picker)
         elif screen == "ide":
             return build_ide_screen(page, store, navigate, open_logic, open_build_modal, asset_picker, open_build_logs)
         elif screen == "logic":
@@ -290,7 +290,7 @@ def main(page: ft.Page):
 
     page.on_view_pop = on_view_pop
 
-    navigate("splash")
+    navigate("home" if store.setup_complete else "splash")
 
 
 ft.run(main)

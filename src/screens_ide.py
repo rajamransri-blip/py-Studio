@@ -34,9 +34,10 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
 
     # ---------- LIVE SOURCE CODE MODAL ----------
     def open_code_modal(initial_tab: str = "xml"):
-        code_txt = ft.Text("", size=10.5, font_family="monospace", color="#93C5FD", selectable=True)
+        code_txt = ft.TextField(value="", multiline=True, min_lines=18, max_lines=28, text_size=10.5, font_family="monospace", color="#93C5FD", border_color="#22304D")
         tab_state = {"tab": initial_tab}
         tab_row = ft.Row(spacing=6)
+        status = ft.Text("XML changes are validated before saving.", size=10, color="#94A3B8")
 
         def render_src(tab: str):
             tab_state["tab"] = tab
@@ -46,6 +47,7 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
                 code_txt.value = store.generate_java()
             else:
                 code_txt.value = store.generate_manifest()
+            code_txt.read_only = tab != "xml"
 
             tab_row.controls = [
                 ft.Container(
@@ -60,6 +62,27 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
                 for t, lbl in [("xml", f"{store.active_activity_name}.xml"), ("java", f"{store.active_activity_name}.java"), ("manifest", "Manifest")]
             ]
             page.update()
+
+        def save_source(e):
+            if tab_state["tab"] != "xml":
+                status.value = "Only XML source is editable; Java and Manifest remain generated views."
+                status.color = "#FBBF24"
+            else:
+                try:
+                    store.save_xml_override(store.active_activity_name, code_txt.value or "")
+                    status.value = "XML saved and will be used by the next APK build."
+                    status.color = "#34D399"
+                except Exception as ex:
+                    status.value = str(ex)
+                    status.color = "#F87171"
+            page.update()
+
+        def reset_source(e):
+            if tab_state["tab"] == "xml":
+                store.clear_xml_override(store.active_activity_name)
+                render_src("xml")
+                status.value = "XML reset to the visual canvas generator."
+                status.color = "#34D399"
 
         render_src(initial_tab)
         dlg = ft.AlertDialog(
@@ -80,10 +103,11 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
                             padding=10,
                             content=ft.Column([code_txt], scroll=ft.ScrollMode.AUTO),
                         ),
+                        status,
                     ],
                 ),
             ),
-            actions=[ft.TextButton("Close", on_click=lambda e: page.pop_dialog())],
+            actions=[ft.TextButton("Reset XML", on_click=reset_source), ft.TextButton("Save", on_click=save_source), ft.TextButton("Close", on_click=lambda e: page.pop_dialog())],
         )
         page.show_dialog(dlg)
 
@@ -1055,12 +1079,16 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
                     padding=ft.Padding.symmetric(horizontal=10, vertical=5),
                     content=active_layout_label,
                 ),
-                ft.Container(
-                    gradient=ft.LinearGradient(colors=["#10B981", "#059669"]),
-                    border_radius=10,
-                    padding=ft.Padding.symmetric(horizontal=16, vertical=7),
-                    content=ft.Text("▶ RUN", size=12, weight=ft.FontWeight.W_800, color="#FFFFFF"),
-                    on_click=lambda e: open_build_modal(),
+                ft.PopupMenuButton(
+                    icon=ft.Icons.MORE_VERT,
+                    icon_color="#06B6D4",
+                    tooltip="Run and build options",
+                    items=[
+                        ft.PopupMenuItem(text="▶ Run APK", on_click=lambda e: open_build_modal()),
+                        ft.PopupMenuItem(text="Build settings", on_click=lambda e: navigate("config")),
+                        ft.PopupMenuItem(text="Build error log", on_click=lambda e: open_build_logs() if open_build_logs else None),
+                        ft.PopupMenuItem(text="XML editor", on_click=lambda e: open_code_modal("xml")),
+                    ],
                 ),
             ],
         ),
