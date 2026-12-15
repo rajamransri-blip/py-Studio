@@ -198,12 +198,20 @@ class CompilerEngine(
             .setMinApiLevel(safeMinSdk)
             .setOutput(dexDir.toPath(), OutputMode.DexIndexed)
             .build()
-        D8.run(d8Command)
+        try {
+            D8.run(d8Command)
+        } catch (error: Exception) {
+            val causes = generateSequence(error) { it.cause }
+                .take(6)
+                .joinToString(" <- ") { "${it.javaClass.simpleName}: ${it.message ?: "no detail"}" }
+            onLog("[D8 ERROR] Dexing failed. Cause chain: $causes")
+            throw RuntimeException("D8 dexing failed. $causes", error)
+        }
 
         // STAGE 5: Package APK & 4-Byte ZipAlign
         onLog("[5/6] Packaging APK & running libzipalign.so...")
         val unsignedApk = File(buildDir, "app-unsigned.apk")
-        mergeApk(resourcesAp, dexDir, unsignedApk)
+        mergeApk(resourcesAp, dexDir, File(projectDir, "build_assets"), unsignedApk)
 
         val alignedApk = File(buildDir, "app-aligned.apk")
         runBinary(
@@ -225,7 +233,7 @@ class CompilerEngine(
         return signedApk
     }
 
-    private fun mergeApk(resourcesAp: File, dexDir: File, outputApk: File) {
+    private fun mergeApk(resourcesAp: File, dexDir: File, buildAssetsDir: File, outputApk: File) {
         ZipOutputStream(BufferedOutputStream(FileOutputStream(outputApk))).use { zos ->
             ZipFile(resourcesAp).use { zf ->
                 val entries = zf.entries()
@@ -249,6 +257,17 @@ class CompilerEngine(
                 zos.putNextEntry(ZipEntry(dexFile.name))
                 FileInputStream(dexFile).use { it.copyTo(zos) }
                 zos.closeEntry()
+            }
+
+            if (buildAssetsDir.isDirectory) {
+                buildAssetsDir.walkTopDown()
+                    .filter { it.isFile }
+                    .forEach { assetFile ->
+                        val relative = assetFile.relativeTo(buildAssetsDir).invariantSeparatorsPath
+                        zos.putNextEntry(ZipEntry("assets/$relative"))
+                        FileInputStream(assetFile).use { it.copyTo(zos) }
+                        zos.closeEntry()
+                    }
             }
         }
     }

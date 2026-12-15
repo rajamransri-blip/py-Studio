@@ -10,6 +10,8 @@ def build_logic_screen(page: ft.Page, store, navigate):
     chain_col = ft.Column(spacing=7, scroll=ft.ScrollMode.AUTO, expand=True)
     cat_row = ft.Row(spacing=6, scroll=ft.ScrollMode.AUTO)
     pal_row = ft.Row(spacing=7, scroll=ft.ScrollMode.AUTO)
+    palette_info = ft.Text("", size=9, color="#94A3B8")
+    search_field = ft.TextField(label="Search 300+ bundled blocks", dense=True, on_change=lambda e: render_workspace())
 
     def snap_block(cat: str, blk: dict):
         cat_col = BLOCK_CATEGORIES[cat]["color"]
@@ -27,6 +29,38 @@ def build_logic_screen(page: ft.Page, store, navigate):
 
     def remove_block(idx: int):
         store.active_events[ev_key].pop(idx)
+        store.save()
+        render_workspace()
+
+    def available_for(category: str) -> list[dict]:
+        blocks = list(BLOCK_CATEGORIES[category]["blocks"])
+        if category == "Component":
+            for destination in store.activity_names():
+                if destination != store.active_activity_name:
+                    blocks.append({"label": f"Open {destination}", "arg": destination, "code": f"openScreen({destination}.class);"})
+        return blocks
+
+    def handle_drag_drop(event, target_idx: int):
+        source = getattr(getattr(event, "src", None), "data", "") or ""
+        blocks = store.active_events[ev_key]
+        parts = str(source).split("|", 2)
+        try:
+            if parts[0] == "palette" and len(parts) == 3:
+                category, index = parts[1], int(parts[2])
+                item = available_for(category)[index]
+                copy = {"cat": category, "color": BLOCK_CATEGORIES[category]["color"], **item}
+                blocks.insert(max(0, min(target_idx, len(blocks))), copy)
+            elif parts[0] == "workspace" and len(parts) == 2:
+                old_idx = int(parts[1])
+                if 0 <= old_idx < len(blocks):
+                    moved = blocks.pop(old_idx)
+                    destination = target_idx - (1 if old_idx < target_idx else 0)
+                    destination = max(0, min(destination, len(blocks)))
+                    blocks.insert(destination, moved)
+            else:
+                return
+        except (ValueError, IndexError, KeyError):
+            return
         store.save()
         render_workspace()
 
@@ -64,12 +98,10 @@ def build_logic_screen(page: ft.Page, store, navigate):
         chain_col.controls.clear()
 
         for idx, b in enumerate(blocks):
-            chain_col.controls.append(
-                ft.Container(
+            block_card = ft.Container(
                     bgcolor=b.get("color", "#2563EB"),
                     border_radius=9,
                     padding=ft.Padding.symmetric(horizontal=11, vertical=9),
-                    on_click=lambda e, i=idx: edit_block_arg(i),
                     content=ft.Row(
                         alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                         controls=[
@@ -97,12 +129,28 @@ def build_logic_screen(page: ft.Page, store, navigate):
                         ],
                     ),
                 )
-            )
+            chain_col.controls.append(ft.DragTarget(
+                group="logic-block",
+                on_accept=lambda e, i=idx: handle_drag_drop(e, i),
+                content=ft.Draggable(
+                    group="logic-block",
+                    data=f"workspace|{idx}",
+                    content=ft.Container(on_click=lambda e, i=idx: edit_block_arg(i), content=block_card),
+                ),
+            ))
 
         if not blocks:
-            chain_col.controls.append(
-                ft.Text(f"Tap any block below to snap inside {ev_title}...", size=11.5, color="#94A3B8")
-            )
+            chain_col.controls.append(ft.DragTarget(
+                group="logic-block",
+                on_accept=lambda e: handle_drag_drop(e, 0),
+                content=ft.Container(padding=12, content=ft.Text(f"Drag a block here or tap below to add to {ev_title}...", size=11.5, color="#94A3B8")),
+            ))
+        else:
+            chain_col.controls.append(ft.DragTarget(
+                group="logic-block",
+                on_accept=lambda e, i=len(blocks): handle_drag_drop(e, i),
+                content=ft.Container(padding=7, content=ft.Text("Drop here to move to the end", size=9, color="#64748B")),
+            ))
 
         cat_row.controls = [
             ft.Container(
@@ -122,24 +170,23 @@ def build_logic_screen(page: ft.Page, store, navigate):
         ]
 
         cat_obj = BLOCK_CATEGORIES[store.active_block_cat]
-        available_blocks = list(cat_obj["blocks"])
-        if store.active_block_cat == "Component":
-            for destination in store.activity_names():
-                if destination != store.active_activity_name:
-                    available_blocks.append({
-                        "label": f"Open {destination}",
-                        "arg": destination,
-                        "code": f"openScreen({destination}.class);",
-                    })
+        all_blocks = available_for(store.active_block_cat)
+        query = (search_field.value or "").strip().lower()
+        visible_blocks = [(i, block) for i, block in enumerate(all_blocks) if not query or query in f"{block['label']} {block.get('arg', '')}".lower()]
+        palette_info.value = f"{len(visible_blocks)} / {len(all_blocks)} blocks · tap or drag into workspace"
         pal_row.controls = [
-            ft.Container(
-                bgcolor=cat_obj["color"],
-                border_radius=9,
-                padding=ft.Padding.symmetric(horizontal=11, vertical=8),
-                content=ft.Text(f"+ {blk['label']}", size=11, weight=ft.FontWeight.W_700, color="#FFFFFF"),
-                on_click=lambda e, b=blk: snap_block(store.active_block_cat, b),
+            ft.Draggable(
+                group="logic-block",
+                data=f"palette|{store.active_block_cat}|{index}",
+                content=ft.Container(
+                    bgcolor=cat_obj["color"],
+                    border_radius=9,
+                    padding=ft.Padding.symmetric(horizontal=11, vertical=8),
+                    content=ft.Text(f"+ {blk['label']}", size=11, weight=ft.FontWeight.W_700, color="#FFFFFF"),
+                    on_click=lambda e, b=blk, c=store.active_block_cat: snap_block(c, b),
+                ),
             )
-            for blk in available_blocks
+            for index, blk in visible_blocks
         ]
         page.update()
 
@@ -200,7 +247,7 @@ def build_logic_screen(page: ft.Page, store, navigate):
                 bgcolor="#101727",
                 border=ft.Border.only(top=ft.BorderSide(1, "#22304D")),
                 padding=10,
-                content=ft.Column(spacing=8, controls=[cat_row, pal_row]),
+                content=ft.Column(spacing=6, controls=[search_field, cat_row, palette_info, pal_row]),
             ),
         ],
     )

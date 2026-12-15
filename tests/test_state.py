@@ -3,6 +3,7 @@ import os
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 from src.state import AppStore, BLOCK_CATEGORIES, is_firebase_database_url, parse_google_services_json
 
@@ -149,7 +150,7 @@ class ProjectFeatureRegressionTests(unittest.TestCase):
         main_java = self.store.generate_java("MainActivity")
         self.assertIn("public class LoginActivity extends Activity", login_java)
         self.assertIn("setContentView(R.layout.activity_login)", login_java)
-        self.assertIn('Toast.makeText(this, "Login screen"', login_java)
+        self.assertIn('Toast.makeText(LoginActivity.this, "Login screen"', login_java)
         self.assertIn("openScreen(LoginActivity.class);", main_java)
 
         manifest = self.store.generate_manifest()
@@ -216,3 +217,126 @@ class ProjectFeatureRegressionTests(unittest.TestCase):
         self.assertIn("public void post(String address", java)
         self.assertIn("req.get(\"https://api.example.com/data\"", java)
         self.assertIn("req.post(\"https://api.example.com/data\"", java)
+
+
+class ResponsiveEditorAndBuildRegressionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.old_storage = os.environ.get("FLET_APP_STORAGE_DATA")
+        os.environ["FLET_APP_STORAGE_DATA"] = self.temp_dir.name
+        self.store = AppStore()
+
+    def tearDown(self):
+        if self.old_storage is None:
+            os.environ.pop("FLET_APP_STORAGE_DATA", None)
+        else:
+            os.environ["FLET_APP_STORAGE_DATA"] = self.old_storage
+        self.temp_dir.cleanup()
+
+    def test_bundled_block_catalog_exceeds_200_and_has_source_for_every_block(self):
+        blocks = [block for category in BLOCK_CATEGORIES.values() for block in category["blocks"]]
+        self.assertGreaterEqual(len(blocks), 200)
+        self.assertGreaterEqual(len(BLOCK_CATEGORIES), 8)
+        self.assertTrue(all(block.get("label") and block.get("code") for block in blocks))
+
+    def test_context_dependent_blocks_are_qualified_for_click_and_nested_callbacks(self):
+        lookup = {
+            block["label"]: block
+            for category in BLOCK_CATEGORIES.values()
+            for block in category["blocks"]
+        }
+        self.store.active_events["button1:onClick"] = [
+            lookup["Toast message 1"],
+            lookup["Finish current screen"],
+            lookup["Set status bar blue"],
+            lookup["RequestNetwork GET"],
+        ]
+        java = self.store.generate_java()
+        self.assertIn('Toast.makeText(MainActivity.this, "Action complete"', java)
+        self.assertIn("MainActivity.this.finish();", java)
+        self.assertIn("MainActivity.this.getWindow()", java)
+        self.assertIn("MainActivity.this.runOnUiThread(", java)
+        self.assertNotIn("Toast.makeText(this,", java)
+
+    def test_widget_properties_generate_safe_responsive_xml_and_rename_event_references(self):
+        self.store.active_events["button1:onClick"] = [{"code": "if (button1 != null) button1.setText(\"button1\");"}]
+        self.store.update_widget_properties(2, {
+            "id": "submitButton",
+            "text": 'Submit "now" & continue',
+            "size": "18sp",
+            "bg": "#12ABEF",
+            "textColor": "#FFFFFF",
+            "autoResponsive": False,
+            "width": "240dp",
+            "height": "52dp",
+            "margin": "8dp",
+            "padding": "12dp",
+        })
+        self.assertIn("submitButton:onClick", self.store.active_events)
+        self.assertIn("submitButton.setText", self.store.active_events["submitButton:onClick"][0]["code"])
+        root = ET.fromstring(self.store.generate_xml())
+        android_id = "{http://schemas.android.com/apk/res/android}id"
+        node = next(item for item in root.iter() if item.attrib.get(android_id) == "@+id/submitButton")
+        android = "{http://schemas.android.com/apk/res/android}"
+        self.assertEqual(node.attrib[android + "layout_width"], "240dp")
+        self.assertEqual(node.attrib[android + "layout_height"], "52dp")
+        self.assertEqual(node.attrib[android + "layout_margin"], "8dp")
+        self.assertEqual(node.attrib[android + "padding"], "12dp")
+        self.assertEqual(node.attrib[android + "text"], 'Submit "now" & continue')
+        self.store.update_widget_properties(2, {"autoResponsive": True, "width": "999999px"})
+        responsive = ET.fromstring(self.store.generate_xml())
+        node = next(item for item in responsive.iter() if item.attrib.get(android_id) == "@+id/submitButton")
+        self.assertEqual(node.attrib[android + "layout_width"], "match_parent")
+        self.assertEqual(node.attrib[android + "layout_height"], "wrap_content")
+
+    def test_rejects_duplicate_widget_ids_and_persists_build_logs(self):
+        with self.assertRaisesRegex(ValueError, "already in use"):
+            self.store.update_widget_properties(1, {"id": "button1"})
+        self.store.record_build_log("[4/6] D8 dexing failed", "#F87171")
+        self.store.record_build_log("Failure to find a provider for the threading module", "#F87171")
+        reopened = AppStore()
+        rows = reopened.read_build_log()
+        self.assertEqual(len(rows), 2)
+        self.assertIn("threading module", rows[-1]["message"])
+        self.assertTrue(rows[-1]["time"])
+
+    def test_generated_launcher_icon_resource_and_icon_pack_are_exported(self):
+        name = self.store.add_asset("brand.png", b"test-png-content")
+        self.store.set_launcher_icon(name)
+        project_dir, _, _ = self.store.export_android_workspace()
+        manifest = ET.parse(os.path.join(project_dir, "AndroidManifest.xml")).getroot()
+        android = "{http://schemas.android.com/apk/res/android}"
+        application = manifest.find("application")
+        self.assertEqual(application.attrib[android + "icon"], "@drawable/app_icon")
+        self.assertTrue(os.path.isfile(os.path.join(project_dir, "res", "drawable-nodpi", "app_icon.png")))
+        with open(os.path.join(project_dir, "build_assets", "icon.pack"), encoding="utf-8") as handle:
+            icon_pack = json.load(handle)
+        self.assertEqual(icon_pack["format"], "sketchpy.iconpack.v1")
+        self.assertEqual(icon_pack["source_asset"], name)
+        self.store.set_launcher_icon(None)
+        self.store.export_android_workspace()
+        self.assertTrue(os.path.isfile(os.path.join(project_dir, "res", "drawable-nodpi", "app_icon.xml")))
+        self.assertFalse(os.path.exists(os.path.join(project_dir, "res", "drawable-nodpi", "app_icon.png")))
+
+    def test_image_and_video_media_assets_bind_and_video_looping_option_generates(self):
+        image_name = self.store.add_asset("hero.png", b"image-bytes")
+        video_name = self.store.add_asset("clip.mp4", b"video-bytes")
+        self.store.active_widgets.extend([
+            {"id": "imageview1", "type": "ImageView", "text": "", "asset": image_name},
+            {"id": "videoview1", "type": "VideoView", "text": "", "asset": video_name, "looping": True},
+        ])
+        java = self.store.generate_java()
+        self.assertIn("R.raw.hero_png", java)
+        self.assertIn("R.raw.clip_mp4", java)
+        self.assertIn("setLooping(true)", java)
+        self.assertIn("setMediaController(new android.widget.MediaController(this))", java)
+
+    def test_r8_threading_providers_have_explicit_consumer_keep_rules(self):
+        rules = Path(__file__).parents[1] / "flet_apk_compiler/flutter/flet_apk_compiler/android/consumer-rules.pro"
+        content = rules.read_text(encoding="utf-8")
+        self.assertIn("-keep class com.android.tools.r8.threading.providers.blocking.ThreadingModuleBlockingProvider { *; }", content)
+        self.assertIn("-keep class com.android.tools.r8.threading.providers.singlethreaded.ThreadingModuleSingleThreadedProvider { *; }", content)
+
+
+if __name__ == "__main__":
+    unittest.main()

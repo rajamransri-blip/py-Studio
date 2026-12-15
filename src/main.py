@@ -48,6 +48,7 @@ def main(page: ft.Page):
                 pill.content.color = "#FBBF24"
 
     def append_build_log(msg: str, color: str = "#38BDF8"):
+        store.record_build_log(msg, color)
         logs = build_ui["logs"]
         if logs is None:
             return
@@ -181,6 +182,46 @@ def main(page: ft.Page):
 
         page.run_task(kick_off_build)
 
+    def open_build_logs():
+        navigate("buildlog")
+
+    def build_log_screen():
+        rows = ft.Column(expand=True, spacing=5, scroll=ft.ScrollMode.AUTO)
+
+        def render_logs():
+            rows.controls.clear()
+            for entry in store.read_build_log():
+                timestamp = entry.get("time", "")
+                rows.controls.append(ft.Container(
+                    bgcolor="#101727",
+                    border=ft.Border.all(1, "#22304D"),
+                    border_radius=8,
+                    padding=8,
+                    content=ft.Column(spacing=3, controls=[
+                        ft.Text(timestamp, size=9, color="#64748B"),
+                        ft.Text(entry.get("message", ""), size=10.5, font_family="monospace", color=entry.get("color", "#CBD5E1"), selectable=True),
+                    ]),
+                ))
+            if not rows.controls:
+                rows.controls.append(ft.Text("No build output yet. Build an APK to keep logs and compiler diagnostics here.", size=12, color="#94A3B8"))
+            page.update()
+
+        def clear_logs(e):
+            store.clear_build_log()
+            render_logs()
+
+        render_logs()
+        return ft.Column(expand=True, spacing=0, controls=[
+            ft.Container(height=54, bgcolor="#101727", border=ft.Border.only(bottom=ft.BorderSide(1, "#22304D")), content=ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                controls=[
+                    ft.Row(controls=[ft.IconButton(icon=ft.Icons.ARROW_BACK, icon_color="#F8FAFC", on_click=lambda e: navigate("back")), ft.Text("Build log & problems", size=15, weight=ft.FontWeight.W_800, color="#F8FAFC")]),
+                    ft.TextButton("Clear", on_click=clear_logs),
+                ],
+            )),
+            ft.Container(expand=True, padding=10, content=rows),
+        ])
+
     def open_logic(event_key: str, event_title: str):
         store.active_event_key = event_key
         store.active_event_title = event_title
@@ -194,9 +235,11 @@ def main(page: ft.Page):
         elif screen == "home":
             return build_home_screen(page, store, navigate, open_build_modal, firebase_picker)
         elif screen == "ide":
-            return build_ide_screen(page, store, navigate, open_logic, open_build_modal)
+            return build_ide_screen(page, store, navigate, open_logic, open_build_modal, asset_picker, open_build_logs)
         elif screen == "logic":
             return build_logic_screen(page, store, navigate)
+        elif screen == "buildlog":
+            return build_log_screen()
         elif screen == "config":
             return build_configuration_screen(
                 page,

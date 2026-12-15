@@ -25,7 +25,7 @@ WIDGET_PALETTE = [
 ]
 
 
-def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_modal):
+def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_modal, asset_picker=None, open_build_logs=None):
     p = store.project
     body_host = ft.Container(expand=True)
     tab_buttons = {}
@@ -121,7 +121,10 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
 
         def add_widget(w_type: str):
             ws = store.active_widgets
-            cnt = sum(1 for x in ws if x["type"] == w_type) + 1
+            used_ids = {str(item.get("id", "")) for item in ws}
+            cnt = 1
+            while f"{w_type.lower()}{cnt}" in used_ids:
+                cnt += 1
             wid = f"{w_type.lower()}{cnt}"
             widget = {
                     "id": wid,
@@ -130,6 +133,14 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
                     "textColor": "#F8FAFC",
                     "bg": store.project.get("theme", "#2563EB") if w_type == "Button" else "#1E293B" if w_type == "EditText" else "#06B6D4",
                     "size": "14sp",
+                    "autoResponsive": True,
+                    "width": "match_parent",
+                    "height": "220dp" if w_type == "VideoView" else "120dp" if w_type == "ImageView" else "wrap_content",
+                    "margin": "0dp",
+                    "padding": "0dp",
+                    "scaleType": "CENTER_CROP",
+                    "adjustViewBounds": True,
+                    "looping": False,
                 }
             asset_types = {"VideoView": (".mp4", ".m4v", ".3gp", ".webm", ".mkv"), "ImageView": (".png", ".jpg", ".jpeg", ".webp", ".gif")}
             if w_type in asset_types:
@@ -195,10 +206,35 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
             ]
             if not choices:
                 choices = [ft.Text(f"No {media_type} assets found. Open ⋮ → Configuration → Assets and import one from your phone.", size=11, color="#94A3B8")]
+            async def pick_from_phone(e):
+                if asset_picker is None:
+                    return
+                try:
+                    files = await asset_picker.pick_files(
+                        dialog_title=f"Choose {media_type} from phone",
+                        file_type=ft.FilePickerFileType.CUSTOM,
+                        allowed_extensions=[ext.lstrip(".") for ext in extensions],
+                        allow_multiple=False,
+                        with_data=True,
+                    )
+                    if files:
+                        filename = store.add_asset(files[0].name, files[0].bytes or b"")
+                        apply_widget_asset(widget_idx, filename)
+                except Exception as ex:
+                    page.pop_dialog()
+                    page.show_dialog(ft.AlertDialog(
+                        title=ft.Text("Media import failed"),
+                        content=ft.Text(str(ex), selectable=True),
+                        actions=[ft.TextButton("Close", on_click=lambda _: page.pop_dialog())],
+                    ))
             page.show_dialog(ft.AlertDialog(
                 bgcolor="#101727",
                 title=ft.Text(f"Choose {media_type} asset", size=15, weight=ft.FontWeight.W_800),
-                content=ft.Container(width=330, height=300, content=ft.Column(scroll=ft.ScrollMode.AUTO, controls=choices)),
+                content=ft.Container(width=330, height=300, content=ft.Column(scroll=ft.ScrollMode.AUTO, controls=[
+                    ft.Button(f"Pick {media_type} from phone gallery", on_click=pick_from_phone),
+                    ft.Text("Project Assets", size=11, weight=ft.FontWeight.W_700, color="#06B6D4"),
+                    *choices,
+                ])),
                 actions=[ft.TextButton("Close", on_click=lambda e: page.pop_dialog())],
             ))
 
@@ -276,6 +312,70 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
                     ],
                 )
             )
+
+        def open_full_properties():
+            widgets = store.active_widgets
+            if not widgets:
+                return
+            idx = store.selected_widget_idx
+            widget = widgets[idx]
+            fields = {
+                key: ft.TextField(label=label, value=str(value), dense=True)
+                for key, label, value in (
+                    ("id", "Widget ID", widget.get("id", "view1")),
+                    ("text", "Text / Hint / URL", widget.get("text", "")),
+                    ("size", "Text size (e.g. 16sp)", widget.get("size", "16sp")),
+                    ("bg", "Background color", widget.get("bg", "transparent")),
+                    ("textColor", "Text color", widget.get("textColor", "#F8FAFC")),
+                    ("width", "Width (match_parent / wrap_content / dp)", widget.get("width", "match_parent")),
+                    ("height", "Height (match_parent / wrap_content / dp)", widget.get("height", "220dp" if widget.get("type") == "VideoView" else "wrap_content")),
+                    ("margin", "Outer margin (dp)", widget.get("margin", "0dp")),
+                    ("padding", "Inner padding (dp)", widget.get("padding", "0dp")),
+                )
+            }
+            responsive = ft.Switch(label="Auto responsive sizing", value=bool(widget.get("autoResponsive", True)))
+            looping = ft.Switch(label="Loop video playback", value=bool(widget.get("looping", False)), visible=widget.get("type") == "VideoView")
+            adjust_bounds = ft.Switch(label="Adjust image bounds", value=bool(widget.get("adjustViewBounds", True)), visible=widget.get("type") == "ImageView")
+            scale_type = ft.Dropdown(
+                label="Image scale type",
+                value=widget.get("scaleType", "CENTER_CROP"),
+                options=[ft.dropdown.Option(x) for x in ("CENTER_CROP", "CENTER_INSIDE", "FIT_CENTER", "FIT_XY", "FIT_START", "FIT_END", "CENTER")],
+                visible=widget.get("type") == "ImageView",
+                dense=True,
+            )
+            status = ft.Text("Auto responsive uses match-parent width and content/media height.", size=10, color="#94A3B8")
+
+            def save_properties(e):
+                changes = {key: field.value for key, field in fields.items()}
+                changes.update({"autoResponsive": responsive.value, "looping": looping.value, "adjustViewBounds": adjust_bounds.value})
+                if scale_type.value:
+                    changes["scaleType"] = scale_type.value
+                try:
+                    store.update_widget_properties(idx, changes)
+                    page.pop_dialog()
+                    refresh_canvas()
+                except Exception as ex:
+                    status.value = str(ex)
+                    status.color = "#F87171"
+                    page.update()
+
+            controls = [fields["id"], fields["text"], fields["size"], fields["bg"], fields["textColor"], responsive]
+            controls.extend([fields["width"], fields["height"], fields["margin"], fields["padding"], scale_type, adjust_bounds, looping])
+            if widget.get("type") in ("ImageView", "VideoView"):
+                media_type = "video" if widget.get("type") == "VideoView" else "image"
+                controls.extend([
+                    ft.Text(f"Selected {media_type}: {widget.get('asset', 'none')}", size=10, color="#CBD5E1"),
+                    ft.OutlinedButton(f"Choose {media_type} from phone or project Assets", on_click=lambda e, i=idx, m=media_type: choose_widget_asset(i, m)),
+                ])
+            controls.append(status)
+            page.show_dialog(ft.AlertDialog(
+                modal=True,
+                bgcolor="#101727",
+                title=ft.Text(f"Properties · {widget.get('id')} ({widget.get('type')})", size=15, weight=ft.FontWeight.W_800),
+                content=ft.Container(width=320, height=480, content=ft.Column(scroll=ft.ScrollMode.AUTO, spacing=8, controls=controls)),
+                actions=[ft.TextButton("Cancel", on_click=lambda e: page.pop_dialog()), ft.Button("Save properties", on_click=save_properties)],
+            ))
+
 
         def prop_chip(label: str, val: str, on_tap, danger: bool = False):
             return ft.Container(
@@ -432,7 +532,8 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
                 w = ws[store.selected_widget_idx]
                 prop_head.value = f"{w['id']} ({w['type']})"
                 chips = [
-                    prop_chip("id", w["id"], lambda e: open_prop_dialog("id", "Widget ID")),
+                    prop_chip("properties", "Full editor", lambda e: open_full_properties()),
+                    prop_chip("id", w["id"], lambda e: open_full_properties()),
                     prop_chip("text", w["text"][:16], lambda e: open_prop_dialog("text", "Text / Hint")),
                     prop_chip("bgColor", w["bg"], lambda e: open_prop_dialog("bg", "Background Color", True)),
                     prop_chip("textColor", w["textColor"], lambda e: open_prop_dialog("textColor", "Text Color", True)),
@@ -505,12 +606,20 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
                     )
                 )
 
-        left_drawer = ft.Container(
-            width=116,
+        screen_count = len(store.activity_names())
+        activity_items = drawer_items[: screen_count + 2]
+        widget_items = drawer_items[screen_count + 3 :]
+        activity_strip = ft.Container(
+            height=40,
             bgcolor="#0C1220",
-            border=ft.Border.only(right=ft.BorderSide(1, "#22304D")),
-            padding=6,
-            content=ft.Column(spacing=5, scroll=ft.ScrollMode.AUTO, controls=drawer_items),
+            padding=ft.Padding.symmetric(horizontal=6, vertical=3),
+            content=ft.Row(spacing=5, scroll=ft.ScrollMode.AUTO, controls=activity_items),
+        )
+        palette_strip = ft.Container(
+            height=56,
+            bgcolor="#0C1220",
+            padding=ft.Padding.symmetric(horizontal=6, vertical=3),
+            content=ft.Row(spacing=5, scroll=ft.ScrollMode.AUTO, controls=widget_items),
         )
 
         device_frame = ft.Container(
@@ -602,14 +711,9 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
             expand=True,
             spacing=0,
             controls=[
-                ft.Row(
-                    expand=True,
-                    spacing=0,
-                    controls=[
-                        left_drawer,
-                        ft.Container(expand=True, bgcolor="#070B13", padding=10, content=device_frame),
-                    ],
-                ),
+                activity_strip,
+                palette_strip,
+                ft.Container(expand=True, bgcolor="#070B13", padding=ft.Padding.symmetric(horizontal=8, vertical=5), content=device_frame),
                 prop_dock,
             ],
         )
@@ -928,6 +1032,7 @@ def build_ide_screen(page: ft.Page, store, navigate, open_logic, open_build_moda
                     controls=[
                         ft.IconButton(icon=ft.Icons.CODE, icon_color="#CBD5E1", tooltip="Source Code", on_click=lambda e: open_code_modal("xml")),
                         ft.IconButton(icon=ft.Icons.DESCRIPTION_OUTLINED, icon_color="#CBD5E1", tooltip="Manifest", on_click=lambda e: open_code_modal("manifest")),
+                        ft.IconButton(icon=ft.Icons.BUILD_OUTLINED, icon_color="#CBD5E1", tooltip="Build logs and errors", on_click=lambda e: open_build_logs() if open_build_logs else None),
                         ft.IconButton(icon=ft.Icons.MORE_VERT, icon_color="#06B6D4", tooltip="Configuration", on_click=lambda e: navigate("config")),
                     ],
                 ),

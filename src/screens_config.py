@@ -309,6 +309,44 @@ def build_configuration_screen(page: ft.Page, store, navigate_back, firebase_pic
 
     def render_assets():
         state = status()
+        icon_names = [name for name in store.project_assets() if name.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))]
+        icon_selector = ft.Dropdown(
+            label="Launcher icon from project Assets",
+            value=store.project.get("icon_asset", "") if store.project.get("icon_asset") in icon_names else "",
+            options=[ft.dropdown.Option(key="", text="Generated SketchPy icon")] + [ft.dropdown.Option(key=name, text=name) for name in icon_names],
+            dense=True,
+        )
+
+        def save_icon_choice(e):
+            try:
+                store.set_launcher_icon(icon_selector.value or None)
+                state.value = "Launcher icon selection saved; a generated icon.pack is included in the APK build assets."
+                state.color = "#34D399"
+            except Exception as ex:
+                state.value = str(ex)
+                state.color = "#F87171"
+            page.update()
+
+        async def pick_icon(e):
+            try:
+                picked = await asset_picker.pick_files(
+                    dialog_title="Choose launcher icon image",
+                    file_type=ft.FilePickerFileType.CUSTOM,
+                    allowed_extensions=["png", "jpg", "jpeg", "webp"],
+                    allow_multiple=False,
+                    with_data=True,
+                )
+                if not picked:
+                    return
+                filename = store.add_asset(picked[0].name, picked[0].bytes or b"")
+                store.set_launcher_icon(filename)
+                state.value = f"Launcher icon set to {filename}; icon.pack will be bundled on the next build."
+                state.color = "#34D399"
+                render("Assets")
+            except Exception as ex:
+                state.value = f"Icon import failed: {ex}"
+                state.color = "#F87171"
+                page.update()
 
         async def import_assets(e):
             try:
@@ -356,6 +394,12 @@ def build_configuration_screen(page: ft.Page, store, navigate_back, firebase_pic
             spacing=10,
             controls=[
                 ft.Text("Assets Manager", size=18, weight=ft.FontWeight.W_800, color="#F8FAFC"),
+                project_card(ft.Column(spacing=8, controls=[
+                    ft.Text("Launcher icon", size=14, weight=ft.FontWeight.W_700, color="#06B6D4"),
+                    ft.Text("Choose a PNG/JPEG/WebP image. The exporter creates drawable/app_icon and a packaged build_assets/icon.pack. If none is selected, it generates a simple default vector icon.", size=10, color="#94A3B8"),
+                    icon_selector,
+                    ft.Row(wrap=True, controls=[ft.OutlinedButton("Pick icon from phone", on_click=pick_icon), ft.Button("Save icon choice", on_click=save_icon_choice)]),
+                ])),
                 project_card(ft.Column(spacing=8, controls=[
                     ft.Text("Phone assets", size=14, weight=ft.FontWeight.W_700, color="#06B6D4"),
                     ft.Text("Images, audio and video are copied into the Pys project folder and packaged in the generated APK. Imports over 150 MB are rejected to avoid exhausting phone memory.", size=10, color="#94A3B8"),

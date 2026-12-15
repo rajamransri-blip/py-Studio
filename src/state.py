@@ -3,6 +3,7 @@ import os
 import re
 import shutil
 import tempfile
+from datetime import datetime
 from xml.sax.saxutils import escape
 from urllib.parse import urlparse
 
@@ -137,6 +138,129 @@ BLOCK_CATEGORIES = {
     },
 }
 
+
+def _add_block(category: str, label: str, arg: str, code: str):
+    BLOCK_CATEGORIES[category]["blocks"].append({
+        "label": label,
+        "arg": arg,
+        "code": code,
+    })
+
+
+def _build_bundled_block_library():
+    """Add reusable, source-backed blocks using fields always declared by the generator."""
+    BLOCK_CATEGORIES.update({
+        "Text": {"color": "#8B5CF6", "blocks": []},
+        "Math": {"color": "#F97316", "blocks": []},
+        "Layout": {"color": "#0EA5E9", "blocks": []},
+        "Device": {"color": "#10B981", "blocks": []},
+    })
+
+    common_ids = ("textview1", "button1", "edittext1")
+    colors = (
+        ("Blue", "#2563EB"), ("Green", "#10B981"), ("Purple", "#7C3AED"),
+        ("Amber", "#F59E0B"), ("Red", "#EF4444"), ("Cyan", "#06B6D4"),
+        ("White", "#FFFFFF"), ("Black", "#000000"), ("Slate", "#334155"),
+        ("Pink", "#EC4899"), ("Indigo", "#4F46E5"), ("Orange", "#F97316"),
+    )
+    for widget_id in common_ids:
+        _add_block("View", f"{widget_id} setText", "Hello!", f'if ({widget_id} != null) {widget_id}.setText("Hello!");')
+        for title, message in (
+            ("Welcome", "Welcome to the app"), ("Saved", "Saved successfully"),
+            ("Loading", "Please wait..."), ("Done", "Task complete"),
+            ("Try Again", "Please try again"), ("No Data", "No data found"),
+            ("Connected", "Connected"), ("Offline", "You are offline"),
+            ("Copied", "Copied to clipboard"), ("Good Morning", "Good morning"),
+            ("Good Evening", "Good evening"), ("Thank You", "Thank you!"),
+        ):
+            escaped = json.dumps(message)
+            _add_block("Text", f"{widget_id} text: {title}", message, f"if ({widget_id} != null) {widget_id}.setText({escaped});")
+        for title, color in colors:
+            _add_block("View", f"{widget_id} textColor {title}", color, f'if ({widget_id} != null) {widget_id}.setTextColor(Color.parseColor("{color}"));')
+            _add_block("View", f"{widget_id} background {title}", color, f'if ({widget_id} != null) {widget_id}.setBackgroundColor(Color.parseColor("{color}"));')
+        for size in (10, 12, 14, 16, 18, 20, 24, 28):
+            _add_block("View", f"{widget_id} textSize {size}sp", f"{size}sp", f"if ({widget_id} != null) {widget_id}.setTextSize({size}f);")
+        for method, value, label in (
+            ("setVisibility", "View.VISIBLE", "Show"),
+            ("setVisibility", "View.INVISIBLE", "Hide but keep space"),
+            ("setVisibility", "View.GONE", "Hide and remove space"),
+            ("setEnabled", "true", "Enable"),
+            ("setEnabled", "false", "Disable"),
+            ("setAlpha", "1.0f", "Full opacity"),
+            ("setAlpha", "0.5f", "Half opacity"),
+            ("setPadding", "16, 16, 16, 16", "Padding 16dp"),
+        ):
+            call = f"{widget_id}.{method}({value})" if method != "setPadding" else f"{widget_id}.setPadding(16, 16, 16, 16)"
+            _add_block("View", f"{widget_id} {label}", value, f"if ({widget_id} != null) {call};")
+        _add_block("View", f"{widget_id} requestFocus", "focus", f"if ({widget_id} != null) {widget_id}.requestFocus();")
+        _add_block("View", f"{widget_id} clearFocus", "clear focus", f"if ({widget_id} != null) {widget_id}.clearFocus();")
+        _add_block("View", f"{widget_id} setContentDescription", "Accessible control", f'if ({widget_id} != null) {widget_id}.setContentDescription("Accessible control");')
+        _add_block("View", f"{widget_id} append text", " More", f'if ({widget_id} != null) {widget_id}.append(" More");')
+        for dp in (4, 8, 12, 24):
+            _add_block("Layout", f"{widget_id} padding {dp}dp", f"{dp}dp", f"if ({widget_id} != null) {widget_id}.setPadding({dp}, {dp}, {dp}, {dp});")
+
+    for index, message in enumerate((
+        "Action complete", "Please wait", "Network request started", "Network request finished",
+        "Form submitted", "Login successful", "Welcome back", "Item added", "Item removed",
+        "Settings saved", "Permission needed", "File selected", "Video ready", "Image loaded",
+        "Connection lost", "Connection restored", "Copied", "Share this app", "Good job",
+        "Something went wrong", "Check your input", "Try again later", "No results",
+        "Updated", "Deleted", "Created", "Sync complete", "Download complete",
+        "Upload complete", "Tap to continue", "Please enter a value", "Thanks for using this app",
+    ), start=1):
+        _add_block("Text", f"Toast message {index}", message, f"Toast.makeText(this, {json.dumps(message)}, Toast.LENGTH_SHORT).show();")
+
+    for index, value in enumerate((0, 1, 2, 5, 10, 25, 50, 100, -1, 3, 7, 12, 16, 24, 32, 64), start=1):
+        _add_block("Math", f"Show number {value}", str(value), f"Toast.makeText(this, String.valueOf({value}), Toast.LENGTH_SHORT).show();")
+        _add_block("Math", f"Show square of {value}", str(value), f"Toast.makeText(this, String.valueOf({value} * {value}), Toast.LENGTH_SHORT).show();")
+    for label, expr in (
+        ("Maximum of 8 and 12", "Math.max(8, 12)"), ("Minimum of 8 and 12", "Math.min(8, 12)"),
+        ("Round 3.6", "Math.round(3.6f)"), ("Absolute value of -9", "Math.abs(-9)"),
+        ("Random number 0 to 99", "(int) (Math.random() * 100)"),
+        ("Pi", "Math.PI"), ("Square root of 81", "Math.sqrt(81)"),
+        ("Current time milliseconds", "System.currentTimeMillis()"),
+    ):
+        _add_block("Math", label, expr, f"Toast.makeText(this, String.valueOf({expr}), Toast.LENGTH_SHORT).show();")
+
+    control_snippets = (
+        ("If textview1 exists", "textview1 != null", "if (textview1 != null) { textview1.setVisibility(View.VISIBLE); }"),
+        ("If button1 exists", "button1 != null", "if (button1 != null) { button1.setEnabled(true); }"),
+        ("If edittext1 has text", "edittext1 != null", "if (edittext1 != null && edittext1.getText().length() > 0) { Toast.makeText(this, \"Has text\", Toast.LENGTH_SHORT).show(); }"),
+        ("If edittext1 is empty", "edittext1 != null", "if (edittext1 != null && edittext1.getText().length() == 0) { edittext1.setError(\"Required\"); }"),
+        ("Else example", "condition", "if (textview1 != null) { textview1.setText(\"True\"); } else { Toast.makeText(this, \"False\", Toast.LENGTH_SHORT).show(); }"),
+        ("Repeat 3 times", "3", "for (int repeat3 = 0; repeat3 < 3; repeat3++) { }"),
+        ("Repeat 5 times", "5", "for (int repeat5 = 0; repeat5 < 5; repeat5++) { }"),
+        ("Repeat 10 times", "10", "for (int repeat10 = 0; repeat10 < 10; repeat10++) { }"),
+        ("Finish current screen", "finish", "finish();"),
+        ("Recreate current screen", "recreate", "recreate();"),
+        ("Close keyboard focus", "clear", "if (edittext1 != null) edittext1.clearFocus();"),
+        ("Enable button when input exists", "button1", "if (button1 != null && edittext1 != null) button1.setEnabled(edittext1.getText().length() > 0);"),
+        ("Set default text if empty", "Welcome", "if (textview1 != null && textview1.getText().length() == 0) textview1.setText(\"Welcome\");"),
+        ("Toast if input exists", "edittext1", "if (edittext1 != null && edittext1.getText().length() > 0) Toast.makeText(this, edittext1.getText().toString(), Toast.LENGTH_SHORT).show();"),
+        ("Toast current Activity", "getClass", "Toast.makeText(this, getClass().getSimpleName(), Toast.LENGTH_SHORT).show();"),
+        ("Hide keyboard focus", "edittext1", "if (edittext1 != null) { edittext1.clearFocus(); }"),
+    )
+    for label, arg, code in control_snippets:
+        _add_block("Control", label, arg, code)
+
+    device_snippets = (
+        ("Set status bar blue", 'getWindow().setStatusBarColor(Color.parseColor("#2563EB"));'),
+        ("Set status bar green", 'getWindow().setStatusBarColor(Color.parseColor("#10B981"));'),
+        ("Set status bar dark", 'getWindow().setStatusBarColor(Color.parseColor("#0F172A"));'),
+        ("Set navigation bar dark", 'getWindow().setNavigationBarColor(Color.parseColor("#0F172A"));'),
+        ("Keep screen on", "getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);"),
+        ("Allow screen sleep", "getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);"),
+        ("Vibrate briefly", "((android.os.Vibrator) getSystemService(VIBRATOR_SERVICE)).vibrate(100);"),
+        ("Share app text", 'startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Hello!"), "Share"));'),
+        ("Open app settings", 'startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));'),
+        ("Show current package", "Toast.makeText(this, getPackageName(), Toast.LENGTH_SHORT).show();"),
+    )
+    for label, code in device_snippets:
+        _add_block("Device", label, label, code)
+
+
+_build_bundled_block_library()
+
 DEFAULT_PROJECTS = [
     {
         "id": 601,
@@ -251,6 +375,32 @@ def _safe_resource_name(raw: str) -> str:
     return f"{cleaned}_{suffix}" if suffix else cleaned
 
 
+def _safe_color(value: str, fallback: str = "#F8FAFC") -> str:
+    value = str(value or "").strip()
+    return value if value == "transparent" or re.fullmatch(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?", value) else fallback
+
+
+def _safe_layout_dimension(value: str, fallback: str) -> str:
+    value = str(value or "").strip().lower()
+    if value in ("match_parent", "wrap_content"):
+        return value
+    if re.fullmatch(r"[1-9][0-9]{0,3}(?:dp|px)", value):
+        return value
+    return fallback
+
+
+def _safe_spacing(value: str, fallback: str = "0dp") -> str:
+    value = str(value or "").strip().lower()
+    if re.fullmatch(r"(?:0|[1-9][0-9]{0,2})(?:dp|px)", value):
+        return value
+    return fallback
+
+
+def _safe_text_size(value: str, fallback: str = "16sp") -> str:
+    value = str(value or "").strip().lower()
+    return value if re.fullmatch(r"[1-9][0-9]{0,2}sp", value) else fallback
+
+
 def _parse_sdk(sdk_str: str) -> tuple[int, int]:
     nums = re.findall(r"\d+", sdk_str or "")
     if len(nums) >= 2:
@@ -344,6 +494,7 @@ class AppStore:
         self.active_block_cat = "View"
         self.perms = {"storage": False, "install": False, "notif": False}
         self.last_apk_path = None
+        self.build_log_path = os.path.join(self.root_dir, "sketchpy_build_log.json")
 
     def _load(self):
         if os.path.exists(self.db_path):
@@ -363,6 +514,81 @@ class AppStore:
         except Exception:
             pass
 
+    def record_build_log(self, message: str, color: str = "#38BDF8"):
+        rows = self.read_build_log()
+        rows.append({
+            "time": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "message": str(message)[:6000],
+            "color": _safe_color(color, "#CBD5E1"),
+        })
+        rows = rows[-500:]
+        temp_path = self.build_log_path + ".tmp"
+        try:
+            with open(temp_path, "w", encoding="utf-8") as handle:
+                json.dump(rows, handle, ensure_ascii=False, indent=2)
+            os.replace(temp_path, self.build_log_path)
+        except OSError:
+            try:
+                os.remove(temp_path)
+            except OSError:
+                pass
+
+    def read_build_log(self) -> list[dict]:
+        try:
+            with open(self.build_log_path, "r", encoding="utf-8") as handle:
+                rows = json.load(handle)
+            return rows[-500:] if isinstance(rows, list) else []
+        except (OSError, json.JSONDecodeError):
+            return []
+
+    def clear_build_log(self):
+        try:
+            os.remove(self.build_log_path)
+        except OSError:
+            pass
+
+    def update_widget_properties(self, widget_idx: int, changes: dict) -> None:
+        widgets = self.active_widgets
+        if not 0 <= widget_idx < len(widgets):
+            raise ValueError("Select a canvas widget before editing its properties.")
+        widget = widgets[widget_idx]
+        if "id" in changes:
+            new_id = _safe_id(changes["id"])
+            if any(i != widget_idx and _safe_id(row.get("id", "")) == new_id for i, row in enumerate(widgets)):
+                raise ValueError(f"Widget ID {new_id} is already in use on this screen.")
+            old_id = _safe_id(widget.get("id", "view1"))
+            if new_id != old_id:
+                events = self.active_events
+                for key in list(events):
+                    for block in events.get(key, []):
+                        block["code"] = re.sub(rf"\b{re.escape(old_id)}\b", new_id, block.get("code", ""))
+                if f"{old_id}:onClick" in events:
+                    events[f"{new_id}:onClick"] = events.pop(f"{old_id}:onClick")
+                widget["id"] = new_id
+        for key in ("text", "scaleType"):
+            if key in changes:
+                widget[key] = str(changes[key] or "")[:4000]
+        for key in ("bg", "textColor"):
+            if key in changes:
+                widget[key] = _safe_color(changes[key], widget.get(key, "#F8FAFC"))
+        if "size" in changes:
+            widget["size"] = _safe_text_size(changes["size"], widget.get("size", "16sp"))
+        for key in ("width", "height"):
+            if key in changes:
+                default = "match_parent" if key == "width" else ("220dp" if widget.get("type") == "VideoView" else "wrap_content")
+                widget[key] = _safe_layout_dimension(changes[key], default)
+        for key in ("margin", "padding"):
+            if key in changes:
+                widget[key] = _safe_spacing(changes[key])
+        for key in ("autoResponsive", "looping", "adjustViewBounds"):
+            if key in changes:
+                widget[key] = bool(changes[key])
+        if "scaleType" in changes and widget.get("scaleType") not in {
+            "FIT_CENTER", "CENTER_CROP", "CENTER_INSIDE", "FIT_XY", "FIT_START", "FIT_END", "CENTER"
+        }:
+            widget["scaleType"] = "CENTER_CROP"
+        self.save()
+
     def use_pys_folder(self) -> bool:
         """Move project state/workspaces into public Pys storage when Android grants access."""
         target = "/storage/emulated/0/Pys"
@@ -375,6 +601,9 @@ class AppStore:
             os.remove(probe)
 
             target_db = os.path.join(target, "sketchpy_projects.json")
+            target_logs = os.path.join(target, "sketchpy_build_log.json")
+            if os.path.isfile(self.build_log_path) and not os.path.exists(target_logs):
+                shutil.copy2(self.build_log_path, target_logs)
             if os.path.isfile(target_db):
                 try:
                     with open(target_db, "r", encoding="utf-8") as handle:
@@ -395,11 +624,13 @@ class AppStore:
 
             self.root_dir = target
             self.db_path = target_db
+            self.build_log_path = os.path.join(target, "sketchpy_build_log.json")
             self.save()
             return True
         except (OSError, PermissionError):
             self.root_dir = old_root
             self.db_path = os.path.join(old_root, "sketchpy_projects.json")
+            self.build_log_path = os.path.join(old_root, "sketchpy_build_log.json")
             return False
 
     def project_dir(self) -> str:
@@ -431,6 +662,22 @@ class AppStore:
         target = os.path.join(self.project_dir(), "assets", _safe_filename(filename))
         if os.path.isfile(target):
             os.remove(target)
+        if self.project.get("icon_asset") == _safe_filename(filename):
+            self.project.pop("icon_asset", None)
+            self.save()
+
+    def set_launcher_icon(self, filename: str | None):
+        if not filename:
+            self.project.pop("icon_asset", None)
+            self.save()
+            return
+        safe_name = _safe_filename(filename)
+        if os.path.splitext(safe_name)[1].lower() not in {".png", ".jpg", ".jpeg", ".webp"}:
+            raise ValueError("Launcher icons must be PNG, JPEG or WebP images.")
+        if safe_name not in self.project_assets():
+            raise ValueError("Select an image that exists in this project's Assets.")
+        self.project["icon_asset"] = safe_name
+        self.save()
 
     def project_libraries(self) -> list[str]:
         folder = os.path.join(self.project_dir(), "libs")
@@ -533,8 +780,8 @@ class AppStore:
         p = self.project
         activity_name = activity_name or self.active_activity_name
         widgets = self.activity_widgets_for(activity_name)
-        theme = p.get("theme", "#2563EB")
-        app_title = escape(p.get("name", "MySketchApp"))
+        theme = _safe_color(p.get("theme", "#2563EB"), "#2563EB")
+        app_title = escape(str(p.get("name", "MySketchApp")), {'"': "&quot;"})
         lines = [
             '<?xml version="1.0" encoding="utf-8"?>',
             '<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"',
@@ -552,78 +799,89 @@ class AppStore:
         for idx, w in enumerate(widgets):
             wid = _safe_id(w.get("id", f"view{idx+1}"))
             wtype = w.get("type", "TextView")
-            txt = escape(w.get("text", ""))
+            txt = escape(str(w.get("text", "")), {'"': "&quot;"})
             tcol = w.get("textColor", "#F8FAFC")
-            bg = w.get("bg", "transparent")
-            size = w.get("size", "16sp")
+            bg = _safe_color(w.get("bg", "transparent"), "transparent")
+            tcol = _safe_color(tcol)
+            size = _safe_text_size(w.get("size", "16sp"))
+            auto = bool(w.get("autoResponsive", True))
+            width = "match_parent" if auto else _safe_layout_dimension(w.get("width", "match_parent"), "match_parent")
+            height = ("220dp" if wtype == "VideoView" else "wrap_content") if auto else _safe_layout_dimension(w.get("height", "wrap_content"), "wrap_content")
+            margin = _safe_spacing(w.get("margin", "0dp"))
+            padding = _safe_spacing(w.get("padding", "0dp"))
+            bg_attr = f'android:background="{bg}" ' if bg != "transparent" else ""
+            shared_layout = f'android:layout_width="{width}" android:layout_height="{height}" android:layout_margin="{margin}" android:padding="{padding}"'
 
             if wtype == "TextView":
                 lines.append(
-                    f'            <TextView android:id="@+id/{wid}" android:layout_width="match_parent" android:layout_height="wrap_content" '
-                    f'android:text="{txt}" android:textColor="{tcol}" android:textSize="{size}" android:paddingBottom="12dp" />'
+                    f'            <TextView android:id="@+id/{wid}" {shared_layout} {bg_attr}'
+                    f'android:text="{txt}" android:textColor="{tcol}" android:textSize="{size}" />'
                 )
             elif wtype == "Button":
                 bg_hex = bg if bg.startswith("#") else theme
                 lines.append(
-                    f'            <Button android:id="@+id/{wid}" android:layout_width="match_parent" android:layout_height="wrap_content" '
-                    f'android:text="{txt}" android:textColor="{tcol}" android:background="{bg_hex}" android:layout_marginBottom="12dp" />'
+                    f'            <Button android:id="@+id/{wid}" {shared_layout} '
+                    f'android:text="{txt}" android:textColor="{tcol}" android:textSize="{size}" android:background="{bg_hex}" />'
                 )
             elif wtype == "EditText":
                 lines.append(
-                    f'            <EditText android:id="@+id/{wid}" android:layout_width="match_parent" android:layout_height="wrap_content" '
-                    f'android:hint="{txt}" android:textColor="#FFFFFF" android:textColorHint="#94A3B8" android:layout_marginBottom="12dp" />'
+                    f'            <EditText android:id="@+id/{wid}" {shared_layout} {bg_attr}'
+                    f'android:hint="{txt}" android:textColor="{tcol}" android:textColorHint="#94A3B8" android:textSize="{size}" />'
                 )
             elif wtype == "Switch":
                 lines.append(
-                    f'            <Switch android:id="@+id/{wid}" android:layout_width="match_parent" android:layout_height="wrap_content" '
-                    f'android:text="{txt}" android:textColor="#F8FAFC" android:layout_marginBottom="12dp" />'
+                    f'            <Switch android:id="@+id/{wid}" {shared_layout} {bg_attr}'
+                    f'android:text="{txt}" android:textColor="{tcol}" android:textSize="{size}" />'
                 )
             elif wtype in ("CheckBox", "RadioButton"):
                 lines.append(
-                    f'            <{wtype} android:id="@+id/{wid}" android:layout_width="match_parent" android:layout_height="wrap_content" '
-                    f'android:text="{txt}" android:textColor="#F8FAFC" android:layout_marginBottom="10dp" />'
+                    f'            <{wtype} android:id="@+id/{wid}" {shared_layout} {bg_attr}'
+                    f'android:text="{txt}" android:textColor="{tcol}" android:textSize="{size}" />'
                 )
             elif wtype == "SeekBar":
                 lines.append(
-                    f'            <SeekBar android:id="@+id/{wid}" android:layout_width="match_parent" android:layout_height="wrap_content" '
-                    'android:max="100" android:progress="40" android:layout_marginBottom="10dp" />'
+                    f'            <SeekBar android:id="@+id/{wid}" {shared_layout} {bg_attr}'
+                    'android:max="100" android:progress="40" />'
                 )
             elif wtype == "RatingBar":
                 lines.append(
-                    f'            <RatingBar android:id="@+id/{wid}" android:layout_width="wrap_content" android:layout_height="wrap_content" '
-                    'android:numStars="5" android:rating="3" android:stepSize="1" android:layout_marginBottom="10dp" />'
+                    f'            <RatingBar android:id="@+id/{wid}" {shared_layout} {bg_attr}'
+                    'android:numStars="5" android:rating="3" android:stepSize="1" />'
                 )
             elif wtype == "Spinner":
                 lines.append(
-                    f'            <Spinner android:id="@+id/{wid}" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginBottom="10dp" />'
+                    f'            <Spinner android:id="@+id/{wid}" {shared_layout} {bg_attr} />'
                 )
             elif wtype == "VideoView":
                 lines.append(
-                    f'            <VideoView android:id="@+id/{wid}" android:layout_width="match_parent" android:layout_height="220dp" android:layout_marginBottom="12dp" />'
+                    f'            <VideoView android:id="@+id/{wid}" {shared_layout} {bg_attr} />'
                 )
             elif wtype in ("LinearH", "LinearV"):
                 orientation = "horizontal" if wtype == "LinearH" else "vertical"
                 lines.append(
-                    f'            <LinearLayout android:id="@+id/{wid}" android:layout_width="match_parent" android:layout_height="wrap_content" '
-                    f'android:orientation="{orientation}" android:padding="8dp" android:background="#162036" android:layout_marginBottom="10dp" />'
+                    f'            <LinearLayout android:id="@+id/{wid}" {shared_layout} '
+                    f'android:orientation="{orientation}" android:background="{bg if bg.startswith("#") else "#162036"}" />'
                 )
             elif wtype == "ProgressBar":
                 lines.append(
                     f'            <ProgressBar android:id="@+id/{wid}" style="?android:attr/progressBarStyleHorizontal" '
-                    f'android:layout_width="match_parent" android:layout_height="wrap_content" android:progress="65" android:layout_marginBottom="12dp" />'
+                    f'{shared_layout} {bg_attr}android:progress="65" />'
                 )
             elif wtype == "WebView":
                 lines.append(
-                    f'            <WebView android:id="@+id/{wid}" android:layout_width="match_parent" android:layout_height="220dp" android:layout_marginBottom="12dp" />'
+                    f'            <WebView android:id="@+id/{wid}" {shared_layout} {bg_attr} />'
                 )
             elif wtype == "ImageView":
+                scale_type = w.get("scaleType", "CENTER_CROP")
+                if scale_type not in {"FIT_CENTER", "CENTER_CROP", "CENTER_INSIDE", "FIT_XY", "FIT_START", "FIT_END", "CENTER"}:
+                    scale_type = "CENTER_CROP"
                 lines.append(
-                    f'            <ImageView android:id="@+id/{wid}" android:layout_width="match_parent" android:layout_height="120dp" android:background="#1E293B" android:layout_marginBottom="12dp" />'
+                    f'            <ImageView android:id="@+id/{wid}" {shared_layout} android:background="{bg if bg.startswith("#") else "#1E293B"}" android:scaleType="{scale_type}" android:adjustViewBounds="{str(bool(w.get("adjustViewBounds", True))).lower()}" />'
                 )
             elif wtype == "CardView":
                 lines.append(
-                    f'            <LinearLayout android:id="@+id/{wid}" android:layout_width="match_parent" android:layout_height="wrap_content" '
-                    f'android:orientation="vertical" android:background="#162036" android:padding="14dp" android:layout_marginBottom="12dp">'
+                    f'            <LinearLayout android:id="@+id/{wid}" {shared_layout} '
+                    f'android:orientation="vertical" android:background="{bg if bg.startswith("#") else "#162036"}">'
                     f'<TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="{txt}" android:textColor="{tcol}" /></LinearLayout>'
                 )
             else:
@@ -679,8 +937,9 @@ class AppStore:
                 if w.get("type") == "VideoView":
                     binds.append(
                         f'        if ({wid} != null) {{ {wid}.setVideoURI(Uri.parse("android.resource://" + getPackageName() + "/" + R.raw.{resource})); '
+                        f'        {wid}.setMediaController(new android.widget.MediaController(this)); '
                         f'        {wid}.setOnPreparedListener(new android.media.MediaPlayer.OnPreparedListener() {{ '
-                        f'@Override public void onPrepared(android.media.MediaPlayer player) {{ player.setLooping(false); }} }}); }}'
+                        f'@Override public void onPrepared(android.media.MediaPlayer player) {{ player.setLooping({str(bool(w.get("looping", False))).lower()}); }} }}); }}'
                     )
                 elif w.get("type") == "ImageView":
                     binds.append(
@@ -754,7 +1013,12 @@ class AppStore:
             comp_decls.append("    private RequestNetworkClient req = new RequestNetworkClient();")
 
         def screen_code(block):
-            return str(block.get("code", "")).replace("MainActivity.this", f"{class_name}.this")
+            code = str(block.get("code", ""))
+            code = code.replace("Toast.makeText(this,", "Toast.makeText(MainActivity.this,")
+            code = code.replace("new Intent(this,", "new Intent(MainActivity.this,")
+            for method in ("getWindow()", "getPackageName()", "getClass()", "getSystemService(", "startActivity(", "finish(", "recreate(", "runOnUiThread("):
+                code = re.sub(rf"(?<![.\w]){re.escape(method)}", f"MainActivity.this.{method}", code)
+            return code.replace("MainActivity.this", f"{class_name}.this")
 
         on_create_blocks = "\n".join(
             f"        {screen_code(b)}" for b in events.get("onCreate", [])
@@ -1012,6 +1276,7 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.MediaController;
 import android.widget.ProgressBar;
 import android.widget.RatingBar;
 import android.widget.RadioButton;
@@ -1086,9 +1351,10 @@ public class {class_name} extends Activity {{
 
 {permission_xml}
 
-    <application
-        android:label="@string/app_name"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        <application
+            android:label="@string/app_name"
+            android:icon="@drawable/app_icon"
+            android:theme="@android:style/Theme.Material.NoActionBar">
         <activity
             android:name=".MainActivity"
             android:exported="true">
@@ -1110,9 +1376,40 @@ public class {class_name} extends Activity {{
 
         res_layout = os.path.join(proj_dir, "res", "layout")
         res_values = os.path.join(proj_dir, "res", "values")
+        res_drawable = os.path.join(proj_dir, "res", "drawable-nodpi")
         java_pkg_dir = os.path.join(proj_dir, "java", *pkg.split("."))
-        for d in (res_layout, res_values, java_pkg_dir):
+        build_assets_dir = os.path.join(proj_dir, "build_assets")
+        for d in (res_layout, res_values, res_drawable, build_assets_dir, java_pkg_dir):
             os.makedirs(d, exist_ok=True)
+
+        for old_icon in os.listdir(res_drawable):
+            if old_icon.startswith("app_icon."):
+                os.remove(os.path.join(res_drawable, old_icon))
+        icon_asset = p.get("icon_asset")
+        icon_extension = os.path.splitext(icon_asset or "")[1].lower()
+        if icon_asset in self.project_assets() and icon_extension in {".png", ".jpg", ".jpeg", ".webp"}:
+            shutil.copyfile(
+                os.path.join(proj_dir, "assets", _safe_filename(icon_asset)),
+                os.path.join(res_drawable, "app_icon" + icon_extension),
+            )
+        else:
+            icon_asset = None
+            vector_icon = '''<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#2563EB" android:pathData="M0,0h48v48h-48z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M11,10h14c8,0 12,4 12,11s-4,11 -12,11h-6v7h-8zM19,17v8h6c3,0 4,-1 4,-4s-1,-4 -4,-4z" />
+</vector>
+'''
+            with open(os.path.join(res_drawable, "app_icon.xml"), "w", encoding="utf-8") as handle:
+                handle.write(vector_icon)
+        icon_pack = {
+            "format": "sketchpy.iconpack.v1",
+            "android_resource": "@drawable/app_icon",
+            "source_asset": icon_asset,
+            "adaptive_icon": False,
+        }
+        with open(os.path.join(build_assets_dir, "icon.pack"), "w", encoding="utf-8") as handle:
+            json.dump(icon_pack, handle, ensure_ascii=False, indent=2)
 
         raw_dir = os.path.join(proj_dir, "res", "raw")
         if os.path.isdir(raw_dir):

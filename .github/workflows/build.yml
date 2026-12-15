@@ -112,6 +112,9 @@ jobs:
           cp "$APK_FILE" release_out/SketchPy-Studio-arm64.apk
           ls -lh release_out/
 
+      - name: Verify D8 threading providers survive release shrinking
+        run: python tests/verify_r8_providers.py release_out/SketchPy-Studio-arm64.apk
+
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
