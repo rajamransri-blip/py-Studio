@@ -95,7 +95,7 @@ def build_permissions_screen(page: ft.Page, store, compiler, navigate):
             refresh_card(key)
         if results.get("storage"):
             moved = store.use_pys_folder()
-            status_txt.value = "All Files Access verified; projects are using /storage/emulated/0/Pys." if moved else "All Files Access is granted, but the shared Pys folder could not be written; private app storage remains active."
+            status_txt.value = "All Files Access verified; projects and shared assets use /storage/emulated/0/All-Tool/assets." if moved else "All Files Access is granted, but the shared All-Tool folder could not be written; private app storage remains active."
             status_txt.color = "#34D399" if moved else "#FBBF24"
         else:
             status_txt.value = "APK building and SharedPreferences work without these optional permissions."
@@ -115,7 +115,7 @@ def build_permissions_screen(page: ft.Page, store, compiler, navigate):
             refresh_card(key)
             if key == "storage" and granted:
                 moved = store.use_pys_folder()
-                status_txt.value = "Access verified; Pys project folder is ready." if moved else "Access granted, but Pys could not be written; app-private storage remains active."
+                status_txt.value = "Access verified; All-Tool/assets is ready." if moved else "Access granted, but All-Tool could not be written; app-private storage remains active."
                 status_txt.color = "#34D399" if moved else "#FBBF24"
             elif not granted:
                 status_txt.value = "Android may have opened Settings or a consent dialog. Grant access there, return, then tap Allow / Verify again."
@@ -189,11 +189,11 @@ def build_permissions_screen(page: ft.Page, store, compiler, navigate):
                 ),
                 ft.Text("Permissions & Storage", size=22, weight=ft.FontWeight.W_800, color="#F8FAFC"),
                 ft.Text(
-                    "This setup screen appears only once. APK building and SharedPreferences use app-private storage and need no storage permission. Grant All Files Access only if you want projects and downloaded JAR libraries in the shared /storage/emulated/0/Pys folder. Install and notification access are optional too.",
+                    "This setup screen appears only once. APK building and SharedPreferences use app-private storage and need no storage permission. Grant All Files Access only if you want projects, downloaded JAR libraries and shared assets in /storage/emulated/0/All-Tool/assets. Install and notification access are optional too.",
                     size=11,
                     color="#94A3B8",
                 ),
-                perm_card("storage", "📂", "All Files Access → shared Pys folder", "Optional. On Android 11+, Android Settings opens; verify again after returning."),
+                perm_card("storage", "📂", "All Files Access → shared All-Tool/assets", "Optional. On Android 11+, Android Settings opens; verify again after returning."),
                 perm_card("install", "📦", "Install unknown apps", "Optional. Needed only for direct APK installation from this app."),
                 perm_card("notif", "🔔", "Build notifications", "Optional. Used for build notifications on Android 13+."),
                 status_txt,

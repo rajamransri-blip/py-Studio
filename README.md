@@ -6,7 +6,7 @@ SketchPy Studio is a Sketchware-inspired Android app builder. Its Python/Flet UI
 
 Push to `main` or run **Build SketchPy Studio APK** from GitHub Actions. The workflow provisions Java 17, Python 3.12, Flet 1.1.4, Android API 35 and ARM64 compiler assets. It builds an ARM64 APK, uploads a workflow artifact and publishes a GitHub Release.
 
-The installed app bundles AAPT2, Android `android.jar`, Eclipse ECJ 3.18, D8, zipalign and ApkSig for offline project builds. ECJ 3.18 is pinned because newer ECJ batch `FileSystem` code references `javax.lang.model.SourceVersion`, which Android does not provide. The Studio APK uses a debug signing key. Sign user apps with a separately controlled release key before distribution.
+The installed app bundles AAPT2, Android `android.jar`, Eclipse ECJ 3.18, D8, zipalign and ApkSig for offline project builds. ECJ 3.18 is pinned because newer ECJ batch `FileSystem` code references `javax.lang.model.SourceVersion`, which Android does not provide. The Studio APK uses a debug signing key. Sign user apps with a separately controlled release key before distribution. The IDE action menu uses the Flet 1.1.4-compatible `PopupMenuItem(content=...)` API.
 
 ## Projects, screens and widgets
 
@@ -18,7 +18,7 @@ The component palette includes Intent, SharedPreferences, Dialog, Timer, Request
 
 ## Configuration and storage
 
-Open **⋮ → Configuration** for component toggles, Firebase settings, assets, project identity, manifest permissions and JAR dependencies. The optional All Files Access flow verifies Android's grant before moving project data to `/storage/emulated/0/Pys`. Without it, projects stay in app-private storage.
+Open **⋮ → Configuration** for component toggles, Firebase settings, assets, project identity, manifest permissions and JAR dependencies. The optional All Files Access flow verifies Android's grant before moving project data to `/storage/emulated/0/All-Tool`; imported media is mirrored in `/storage/emulated/0/All-Tool/assets`. Without it, projects stay in app-private storage.
 
 Import individual `.jar` files or download direct Maven Central artifacts using `group:artifact:version[:classifier]`. The compiler places imported JARs on the ECJ classpath and sends them to D8. AAR files and automatic transitive dependency resolution are not supported; add all required JARs yourself.
 

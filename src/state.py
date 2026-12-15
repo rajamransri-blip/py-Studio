@@ -597,11 +597,12 @@ class AppStore:
         self.save()
 
     def use_pys_folder(self) -> bool:
-        """Move project state/workspaces into public Pys storage when Android grants access."""
-        target = "/storage/emulated/0/Pys"
+        """Move project state/workspaces into public All-Tool storage when Android grants access."""
+        target = os.environ.get("FLET_SHARED_STORAGE_ROOT", "/storage/emulated/0/All-Tool")
         old_root = self.root_dir
         try:
             os.makedirs(target, exist_ok=True)
+            os.makedirs(os.path.join(target, "assets"), exist_ok=True)
             probe = os.path.join(target, ".write_test")
             with open(probe, "w", encoding="utf-8") as handle:
                 handle.write("ok")
@@ -615,7 +616,10 @@ class AppStore:
                 try:
                     with open(target_db, "r", encoding="utf-8") as handle:
                         saved_projects = json.load(handle)
-                    if isinstance(saved_projects, list) and saved_projects:
+                    if isinstance(saved_projects, dict) and isinstance(saved_projects.get("projects"), list) and saved_projects["projects"]:
+                        self.projects = saved_projects["projects"]
+                        self.setup_complete = bool(saved_projects.get("setup_complete", self.setup_complete))
+                    elif isinstance(saved_projects, list) and saved_projects:
                         self.projects = saved_projects
                 except (OSError, json.JSONDecodeError):
                     pass
@@ -628,6 +632,17 @@ class AppStore:
                     destination = os.path.join(target, entry)
                     if os.path.isdir(source) and not os.path.exists(destination):
                         shutil.copytree(source, destination)
+
+            shared_assets = os.path.join(target, "assets")
+            for project_name in os.listdir(target):
+                project_assets = os.path.join(target, project_name, "assets")
+                if not os.path.isdir(project_assets):
+                    continue
+                for asset_name in os.listdir(project_assets):
+                    source = os.path.join(project_assets, asset_name)
+                    destination = os.path.join(shared_assets, asset_name)
+                    if os.path.isfile(source) and not os.path.exists(destination):
+                        shutil.copy2(source, destination)
 
             self.root_dir = target
             self.db_path = target_db
@@ -663,6 +678,12 @@ class AppStore:
             suffix += 1
         with open(target, "wb") as handle:
             handle.write(content)
+        if os.path.basename(os.path.normpath(self.root_dir)) == "All-Tool":
+            shared_folder = os.path.join(self.root_dir, "assets")
+            os.makedirs(shared_folder, exist_ok=True)
+            shared_target = os.path.join(shared_folder, os.path.basename(target))
+            if os.path.abspath(shared_target) != os.path.abspath(target):
+                shutil.copyfile(target, shared_target)
         return os.path.basename(target)
 
     def remove_asset(self, filename: str):

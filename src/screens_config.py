@@ -176,7 +176,7 @@ def build_configuration_screen(page: ft.Page, store, navigate_back, firebase_pic
 
         def use_pys(e):
             ok = store.use_pys_folder()
-            message.value = "Projects are now saved in /storage/emulated/0/Pys." if ok else "Shared Pys folder is unavailable; allow All Files Access in first-time setup."
+            message.value = "Projects and shared assets are now saved in /storage/emulated/0/All-Tool/assets." if ok else "Shared All-Tool folder is unavailable; allow All Files Access in first-time setup."
             message.color = "#34D399" if ok else "#FBBF24"
             page.update()
 
@@ -197,8 +197,8 @@ def build_configuration_screen(page: ft.Page, store, navigate_back, firebase_pic
                 project_card(ft.Column(spacing=8, controls=[
                     ft.Text("Project Storage", size=14, weight=ft.FontWeight.W_700, color="#06B6D4"),
                     ft.Text(f"Current location: {store.root_dir}", size=10, color="#CBD5E1", selectable=True),
-                    ft.Text("SharedPreferences are app-private and need no storage permission. Project JSON, generated source, imported assets and JARs are kept under Pys when All Files Access is granted.", size=10, color="#94A3B8"),
-                    ft.Button("Use shared Pys folder", on_click=use_pys),
+                    ft.Text("SharedPreferences are app-private and need no storage permission. Project JSON, generated source, imported assets and JARs are kept under All-Tool when All Files Access is granted; imported media is mirrored in All-Tool/assets.", size=10, color="#94A3B8"),
+                    ft.Button("Use shared All-Tool folder", on_click=use_pys),
                     message,
                 ])),
             ],
@@ -402,7 +402,7 @@ def build_configuration_screen(page: ft.Page, store, navigate_back, firebase_pic
                 ])),
                 project_card(ft.Column(spacing=8, controls=[
                     ft.Text("Phone assets", size=14, weight=ft.FontWeight.W_700, color="#06B6D4"),
-                    ft.Text("Images, audio and video are copied into the Pys project folder and packaged in the generated APK. Imports over 150 MB are rejected to avoid exhausting phone memory.", size=10, color="#94A3B8"),
+                    ft.Text("Images, audio and video are copied into the All-Tool project folder, mirrored in All-Tool/assets and packaged in the generated APK. Imports over 150 MB are rejected to avoid exhausting phone memory.", size=10, color="#94A3B8"),
                     ft.Button("Import files from phone", on_click=import_assets),
                     ft.Column(spacing=5, controls=rows),
                     state,
