@@ -201,9 +201,13 @@ class CompilerEngine(
         try {
             D8.run(d8Command)
         } catch (error: Exception) {
-            val causes = generateSequence(error) { it.cause }
-                .take(6)
-                .joinToString(" <- ") { "${it.javaClass.simpleName}: ${it.message ?: "no detail"}" }
+            val causeMessages = mutableListOf<String>()
+            var cause: Throwable? = error
+            while (cause != null && causeMessages.size < 6) {
+                causeMessages.add("${cause.javaClass.simpleName}: ${cause.message ?: "no detail"}")
+                cause = cause.cause
+            }
+            val causes = causeMessages.joinToString(" <- ")
             onLog("[D8 ERROR] Dexing failed. Cause chain: $causes")
             throw RuntimeException("D8 dexing failed. $causes", error)
         }
